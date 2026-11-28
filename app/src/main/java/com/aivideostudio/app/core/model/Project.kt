@@ -43,10 +43,15 @@ data class TimelineAudio(
     val name: String = "",
     val startSec: Double = 0.0,
     val durationSec: Double = 0.0,
+    val trimStart: Double = 0.0,
+    val trimEnd: Double = 0.0,     // 0 = full duration
     val volume: Float = 1f,
     val fadeIn: Float = 0f,
     val fadeOut: Float = 0f,
-)
+) {
+    val effectiveEnd: Double get() = if (trimEnd > 0) trimEnd else durationSec
+    val effectiveDuration: Double get() = (effectiveEnd - trimStart).coerceAtLeast(0.0)
+}
 
 @Serializable
 data class TimelineText(

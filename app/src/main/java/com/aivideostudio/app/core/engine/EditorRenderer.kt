@@ -123,10 +123,24 @@ object EditorRenderer {
             val labels = StringBuilder("[base]")
             project.audioTracks.forEachIndexed { k, track ->
                 val delayMs = (track.startSec * 1000).toLong().coerceAtLeast(0)
-                val chain = mutableListOf("volume=${FfmpegUtils.num(track.volume)}")
-                if (track.fadeIn > 0) chain.add("afade=t=in:st=0:d=${FfmpegUtils.sec(track.fadeIn)}")
-                if (track.fadeOut > 0 && track.durationSec > track.fadeOut) {
-                    chain.add("afade=t=out:st=${FfmpegUtils.sec(track.durationSec - track.fadeOut)}:d=${FfmpegUtils.sec(track.fadeOut)}")
+                val effectiveDuration = track.effectiveDuration
+                val chain = mutableListOf<String>()
+                if (track.trimStart > 0.0 || track.effectiveEnd > 0.0) {
+                    val trim = if (track.effectiveEnd > track.trimStart) {
+                        "atrim=start=${FfmpegUtils.sec(track.trimStart)}:end=${FfmpegUtils.sec(track.effectiveEnd)}"
+                    } else {
+                        "atrim=start=${FfmpegUtils.sec(track.trimStart)}"
+                    }
+                    chain.add(trim)
+                    chain.add("asetpts=PTS-STARTPTS")
+                }
+                chain.add("volume=${FfmpegUtils.num(track.volume)}")
+                if (track.fadeIn > 0) {
+                    val fadeInDuration = if (effectiveDuration > 0.0) minOf(track.fadeIn.toDouble(), effectiveDuration) else track.fadeIn.toDouble()
+                    chain.add("afade=t=in:st=0:d=${FfmpegUtils.sec(fadeInDuration)}")
+                }
+                if (track.fadeOut > 0 && effectiveDuration > track.fadeOut) {
+                    chain.add("afade=t=out:st=${FfmpegUtils.sec(effectiveDuration - track.fadeOut)}:d=${FfmpegUtils.sec(track.fadeOut)}")
                 }
                 chain.add("adelay=$delayMs|$delayMs")
                 fc.append("[${k + 1}:a]").append(chain.joinToString(",")).append("[t$k];")

@@ -44,6 +44,7 @@ import com.aivideostudio.app.ui.theme.Pink
 import com.aivideostudio.app.ui.theme.TextMid
 import com.aivideostudio.app.ui.theme.Violet
 import com.aivideostudio.app.engine.WaveformRepository
+import kotlinx.coroutines.delay
 import java.io.File
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -130,9 +131,12 @@ fun TimelineTracks(
                 TrackRow("AUDIO ${index + 1}", timelineWidth) {
                     val start = track.startSec.coerceIn(0.0, duration)
                     val remaining = (duration - start).coerceAtLeast(0.0)
-                    val visibleDuration = (track.durationSec.takeIf { it > 0.0 } ?: remaining).coerceAtMost(remaining)
+                    val sourceDuration = track.effectiveDuration.takeIf { it > 0.0 }
+                    val visibleDuration = (sourceDuration ?: remaining).coerceAtMost(remaining)
                     WaveformBlock(
                         audioPath = track.path,
+                        sourceStartSec = track.trimStart,
+                        sourceDurationSec = sourceDuration,
                         startSec = start,
                         widthSec = visibleDuration,
                         pixelsPerSecond = pixelsPerSecond,
@@ -214,6 +218,8 @@ private fun TrackRow(label: String, timelineWidth: androidx.compose.ui.unit.Dp, 
 @Composable
 private fun WaveformBlock(
     audioPath: String,
+    sourceStartSec: Double,
+    sourceDurationSec: Double?,
     startSec: Double,
     widthSec: Double,
     pixelsPerSecond: Float,
@@ -222,8 +228,9 @@ private fun WaveformBlock(
     onMove: (Double) -> Unit,
 ) {
     val context = LocalContext.current
-    val waveform by produceState<File?>(initialValue = null, audioPath) {
-        value = WaveformRepository.imageFor(context, audioPath)
+    val waveform by produceState<File?>(initialValue = null, audioPath, sourceStartSec, sourceDurationSec) {
+        delay(250)
+        value = WaveformRepository.imageFor(context, audioPath, sourceStartSec, sourceDurationSec)
     }
     val width = (widthSec.toFloat() * pixelsPerSecond).dp
     var dragOffsetPx by remember(audioPath) { mutableFloatStateOf(0f) }
