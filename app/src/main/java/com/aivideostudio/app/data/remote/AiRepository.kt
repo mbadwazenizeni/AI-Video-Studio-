@@ -82,9 +82,9 @@ class AiRepository {
     suspend fun awaitCompletion(
         settings: AppSettings,
         jobId: String,
-        onUpdate: (AiJob) -> Unit,
         intervalMs: Long = 5000,
         maxWaitMs: Long = 15 * 60 * 1000,
+        onUpdate: (AiJob) -> Unit,
     ): AiJob {
         val start = System.currentTimeMillis()
         var job = pollJob(settings, jobId)
