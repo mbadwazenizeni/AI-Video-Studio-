@@ -64,7 +64,8 @@ jobs:
           {
             echo "### Build failed — extracted errors"
             echo '```'
-            grep -E "^e: |error:|FAILURE:|What went wrong|> Task .* FAILED|Caused by:|Could not|Execution failed" build.log | head -n 100 || tail -n 100 build.log
+            grep -E "^e: " build.log | head -n 60 || true
+            awk '/FAILURE: Build failed/{f=1} f' build.log | head -n 130 || tail -n 130 build.log
             echo '```'
           } > build-error.md
           python3 -c "import json; print(json.dumps({'body': open('build-error.md').read()}))" > comment.json
