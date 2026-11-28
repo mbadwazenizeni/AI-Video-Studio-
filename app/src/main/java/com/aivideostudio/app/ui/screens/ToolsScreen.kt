@@ -30,6 +30,7 @@ import androidx.navigation.NavHostController
 import com.aivideostudio.app.core.model.ToolCatalog
 import com.aivideostudio.app.core.model.ToolCategory
 import com.aivideostudio.app.ui.components.ToolCard
+import com.aivideostudio.app.ui.components.toolArt
 import com.aivideostudio.app.ui.navigation.Routes
 import com.aivideostudio.app.ui.theme.Cyan
 import com.aivideostudio.app.ui.theme.TextMid
@@ -84,6 +85,7 @@ fun ToolsScreen(navController: NavHostController) {
                 ToolCard(
                     icon = tool.icon, title = tool.title, subtitle = tool.tagline,
                     accent = if (tool.category == ToolCategory.AI_ON_DEVICE) Cyan else Violet,
+                    imageRes = toolArt(tool.category),
                 ) { navController.navigate(Routes.tool(tool.id)) }
             }
         }

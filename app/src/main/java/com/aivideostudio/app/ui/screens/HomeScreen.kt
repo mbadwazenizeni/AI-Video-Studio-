@@ -1,5 +1,6 @@
 package com.aivideostudio.app.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,21 +35,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.aivideostudio.app.AppGraph
+import com.aivideostudio.app.R
 import com.aivideostudio.app.core.model.ToolCatalog
 import com.aivideostudio.app.data.JobManager
 import com.aivideostudio.app.ui.components.JobCard
 import com.aivideostudio.app.ui.components.SectionHeader
 import com.aivideostudio.app.ui.components.ToolCard
+import com.aivideostudio.app.ui.components.toolArt
 import com.aivideostudio.app.ui.navigation.Routes
 import com.aivideostudio.app.ui.theme.Cyan
-import com.aivideostudio.app.ui.theme.HeroBrush
+import com.aivideostudio.app.ui.theme.Ink
 import com.aivideostudio.app.ui.theme.Pink
 import com.aivideostudio.app.ui.theme.TextMid
 import com.aivideostudio.app.ui.theme.Violet
@@ -64,8 +70,19 @@ fun HomeScreen(navController: NavHostController) {
     Column(Modifier.fillMaxSize()) {
         // Hero
         Box(
-            Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(24.dp)).background(HeroBrush)
+            Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(24.dp))
         ) {
+            Image(
+                painter = painterResource(R.drawable.art_hero_home),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.horizontalGradient(listOf(Ink.copy(alpha = 0.92f), Ink.copy(alpha = 0.35f)))
+                )
+            )
             Column(Modifier.padding(22.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -110,6 +127,7 @@ fun HomeScreen(navController: NavHostController) {
                 ToolCard(
                     icon = tool.icon, title = tool.title, subtitle = tool.tagline,
                     accent = if (tool.category.label == "On-device AI") Cyan else Violet,
+                    imageRes = toolArt(tool.category),
                     modifier = Modifier.width(180.dp),
                 ) { navController.navigate(Routes.tool(tool.id)) }
             }

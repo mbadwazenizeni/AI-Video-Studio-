@@ -3,7 +3,10 @@ package com.aivideostudio.app.ui.screens
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -41,9 +45,16 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +70,7 @@ import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.data.JobManager
 import com.aivideostudio.app.engine.MediaProbe
 import com.aivideostudio.app.ui.components.ParamField
+import com.aivideostudio.app.ui.components.toolArt
 import com.aivideostudio.app.ui.components.SectionHeader
 import com.aivideostudio.app.ui.components.toolIcon
 import com.aivideostudio.app.ui.navigation.Routes
@@ -188,11 +200,24 @@ fun ToolDetailScreen(navController: NavHostController, toolId: String) {
             Modifier.fillMaxSize().padding(padding).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row {
-                Icon(toolIcon(tool.icon), contentDescription = null, tint = Cyan, modifier = Modifier.size(28.dp))
-                Spacer(Modifier.width(10.dp))
-                Column {
-                    Text(tool.tagline, style = MaterialTheme.typography.bodyMedium, color = TextMid)
+            Box(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(18.dp))) {
+                Image(
+                    painter = painterResource(toolArt(tool.category)),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Ink.copy(alpha = 0.9f))))
+                Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(toolIcon(tool.icon), contentDescription = null, tint = Cyan, modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            tool.tagline, style = MaterialTheme.typography.bodyMedium, color = Color.White,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
                     Text("Runs fully offline on your device", style = MaterialTheme.typography.labelMedium, color = Success)
                 }
             }
