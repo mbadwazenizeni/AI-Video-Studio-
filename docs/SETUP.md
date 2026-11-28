@@ -48,6 +48,7 @@ supabase link --project-ref <ref>
 supabase db push                       # applies supabase/migrations/
 supabase functions deploy ai-jobs
 supabase functions deploy templates
+supabase functions deploy suno-callback --no-verify-jwt
 ```
 
 ## 3. Provider secrets (required for AI generation)
@@ -57,16 +58,17 @@ Supabase Dashboard → **Edge Functions → Secrets** (or CLI):
 ```bash
 supabase secrets set GROQ_API_KEY=gsk_xxx              # optional — free-tier text tasks (tried first)
 supabase secrets set GEMINI_API_KEY=xxx                # optional — free-tier text fallback
+supabase secrets set SUNO_API_KEY=xxx                  # optional — music generation: songs + instrumentals (preferred)
 supabase secrets set LUMA_API_KEY=luma-api-xxx         # optional — video + image generation (preferred)
-supabase secrets set REPLICATE_API_TOKEN=r8_xxx        # image/video/audio fallback; lipsync/TTS/music
+supabase secrets set REPLICATE_API_TOKEN=r8_xxx        # image/video/audio fallback; lipsync/TTS; music fallback
 supabase secrets set OPENAI_API_KEY=sk-xxx             # optional — text fallback
 ```
 
 Get a Replicate token at https://replicate.com/account/api-tokens, a free Groq
 key at https://console.groq.com/keys, a Gemini key at https://aistudio.google.com/apikey,
-and a Luma key at https://platform.lumalabs.ai (API Keys). Without a media provider
-(Luma or Replicate), media jobs fail fast with a clear message; offline tools are
-unaffected.
+a Luma key at https://platform.lumalabs.ai (API Keys), and a Suno key at
+https://sunoapi.org/api-key. Without a media provider (Luma or Replicate), media jobs
+fail fast with a clear message; offline tools are unaffected.
 
 > **Text tasks** (lyrics, caption translation/restyling, prompt enhancement, viral
 > templates) use the first configured provider that succeeds: **Groq → Gemini →
@@ -86,14 +88,26 @@ unaffected.
 > on a rejected submit). Add credits at
 > [platform.lumalabs.ai](https://platform.lumalabs.ai) to enable generation.
 >
+> **Music generation (Suno):** when `SUNO_API_KEY` is set, lyrics → song routes to
+> **Suno** (third-party wrapper at `https://api.sunoapi.org`, Bearer auth) ahead of
+> the Replicate ACE-Step / MusicGen fallback. With lyrics it sings them (`customMode`,
+> genre → `style`); with an empty prompt it produces an instrumental. Default model
+> `V6` (override via `SUNO_MODEL`). Suno requires a `callBackUrl`, so `ai-jobs` points
+> it at the public `suno-callback` sink and **polls** `record-info` for the finished
+> MP3, then persists it to `ai-outputs`. **Pay-as-you-go credits**: a live end-to-end
+> test generated a 30-second vocal track (status `SUCCESS`, ~750 KB MP3 persisted to
+> storage) at **12 credits per song**. Add credits at
+> [sunoapi.org](https://sunoapi.org); insufficient balance surfaces a clear message.
+>
 > **Billing for media fallback:** without Luma, image/video/audio generation needs
 > Replicate credit. A live smoke test confirmed the Replicate key authenticates but
 > returned **402 "Insufficient credit"**. Add credit at
 > [replicate.com/account/billing](https://replicate.com/account/billing).
-> Lip-sync, voiceover (TTS) and music always use Replicate (Luma has no equivalent);
-> if the voiceover provider is unavailable, script→video still delivers the video
-> without narration. The edge function surfaces provider errors verbatim on the
-> job, so the app shows a clear message rather than failing silently.
+> Lip-sync and voiceover (TTS) always use Replicate (Luma/Suno have no equivalent);
+> music falls back to Replicate only when Suno is not configured. If the voiceover
+> provider is unavailable, script→video still delivers the video without narration.
+> The edge function surfaces provider errors verbatim on the job, so the app shows a
+> clear message rather than failing silently.
 
 ### Model overrides (optional)
 
@@ -107,8 +121,9 @@ Every model is swappable via secrets — no code changes:
 | `VIDEO_EDIT_MODEL` | `runwayml/gen4-aleph` | AI effects, video wardrobe change |
 | `IMAGE_EDIT_MODEL` | `black-forest-labs/flux-kontext-pro` | Screenshots, photo wardrobe |
 | `IMAGE_MODEL` | `black-forest-labs/flux-schnell` | Album covers |
-| `MUSIC_MODEL` | `ace-step/ace-step` | Lyrics → song with vocals |
-| `INSTRUMENTAL_MODEL` | `meta/musicgen` | Instrumentals |
+| `SUNO_MODEL` | `V6` | Suno music (songs + instrumentals) when `SUNO_API_KEY` set |
+| `MUSIC_MODEL` | `ace-step/ace-step` | Lyrics → song with vocals (Replicate fallback, no Suno) |
+| `INSTRUMENTAL_MODEL` | `meta/musicgen` | Instrumentals (Replicate fallback, no Suno) |
 | `AUDIO_ENHANCE_MODEL` | `lucataco/resemble-enhance` | AI mastering |
 | `TTS_MODEL` | `minimax/speech-02-hd` | Script voiceovers |
 | `TEXT_MODEL` | `openai/gpt-4.1-mini` (Replicate-hosted) | Lyrics, translation, prompts, templates |

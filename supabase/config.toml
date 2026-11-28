@@ -24,6 +24,9 @@ verify_jwt = true
 [functions.templates]
 verify_jwt = true
 
+[functions.suno-callback]
+verify_jwt = false
+
 [storage]
 enabled = true
 file_size_limit = "200MiB"

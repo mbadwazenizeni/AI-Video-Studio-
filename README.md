@@ -14,7 +14,7 @@ A complete **Android video & audio studio** — 45+ offline editing tools powere
 | Offline engine | FFmpeg via maintained **FFmpegKit 8.1.9** (`dev.ffmpegkit-maintained`) |
 | On-device AI | **Vosk** speech recognition (captions) · **ML Kit** selfie segmentation (backgrounds) |
 | Playback | AndroidX Media3 (ExoPlayer) |
-| Online AI | **Supabase** — Auth, Postgres + RLS, Storage, Edge Functions → Replicate / OpenAI |
+| Online AI | **Supabase** — Auth, Postgres + RLS, Storage, Edge Functions → Groq / Luma / Suno / Replicate |
 | Fonts | Anton, Bebas Neue, Archivo Black, Montserrat (SIL OFL, bundled) |
 
 ## Offline services (no internet needed)
@@ -54,7 +54,7 @@ Every item from the spec, plus the ones that were missing:
 - **H** AI audio mastering (enhance + broadcast loudness)
 - **I** Generative video effects (Runway Gen-4 Aleph)
 - **J** Lyrics writing + album cover generation
-- **K** Lyrics → full song with vocals (ACE-Step) or instrumental (MusicGen)
+- **K** Lyrics → full song with vocals **or** instrumental (**Suno**; ACE-Step / MusicGen fallback)
 - **L** Caption restyling → SRT / VTT / styled ASS / text
 - **M** Viral template studio (seeded catalog + AI-refreshed trends)
 - **N** AI wardrobe change for videos & photos
@@ -73,9 +73,9 @@ Every item from the spec, plus the ones that were missing:
 
 **Backend already deployed** to Supabase project `lxhkkseiqfajcildpgmu`:
 - Migration `ai_video_studio_init` (tables, RLS, buckets, 10 seeded viral templates)
-- Edge Functions `ai-jobs` and `templates` (ACTIVE, JWT-verified)
+- Edge Functions `ai-jobs` and `templates` (ACTIVE, JWT-verified) + `suno-callback` (public no-op sink for Suno)
 
-**Secrets to add:** Supabase Dashboard → Edge Functions → Secrets → `LUMA_API_KEY` (from platform.lumalabs.ai, pay-as-you-go) for video + image generation — preferred when present; or `REPLICATE_API_TOKEN` (from replicate.com/account/api-tokens) as the media fallback and for lip-sync/TTS/music. Optional: `GROQ_API_KEY` (free tier from console.groq.com/keys) powers text tasks — lyrics, captions, prompt enhancement, templates — with no paid credit; `GEMINI_API_KEY` (aistudio.google.com/apikey) and `OPENAI_API_KEY` are text fallbacks. See [docs/SETUP.md](docs/SETUP.md).
+**Secrets to add:** Supabase Dashboard → Edge Functions → Secrets → `SUNO_API_KEY` (from sunoapi.org, pay-as-you-go credits) for **music generation** — songs with vocals or instrumentals, preferred when present. `LUMA_API_KEY` (from platform.lumalabs.ai, pay-as-you-go) for video + image generation — preferred when present; or `REPLICATE_API_TOKEN` (from replicate.com/account/api-tokens) as the media fallback and for lip-sync/TTS. Optional: `GROQ_API_KEY` (free tier from console.groq.com/keys) powers text tasks — lyrics, captions, prompt enhancement, templates — with no paid credit; `GEMINI_API_KEY` (aistudio.google.com/apikey) and `OPENAI_API_KEY` are text fallbacks. See [docs/SETUP.md](docs/SETUP.md).
 
 ## Repo layout
 
@@ -91,7 +91,8 @@ Every item from the spec, plus the ones that were missing:
 ├── supabase/
 │   ├── migrations/0001_init.sql  # Schema + RLS + storage + seed (deployed)
 │   ├── functions/ai-jobs/        # 14-service AI dispatcher (deployed)
-│   └── functions/templates/      # Trending template refresh (deployed)
+│   ├── functions/templates/      # Trending template refresh (deployed)
+│   └── functions/suno-callback/  # Public no-op sink for Suno callbacks (deployed)
 ├── preview/                      # Interactive web design-preview of the app
 ├── docs/                         # FEATURES · ARCHITECTURE · SETUP
 └── tools/validate_syntax.py      # tree-sitter syntax gate (no SDK needed)
