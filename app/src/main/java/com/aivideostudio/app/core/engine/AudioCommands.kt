@@ -87,7 +87,7 @@ object AudioCommands {
     /** Voice transformation while keeping the video stream untouched. */
     fun videoVoice(input: String, output: String, voiceId: String): List<String> {
         val preset = VoicePresets.byId(voiceId)
-        val args = mutableListOf<String>().apply { addAll(base(input)); add("-c:v", "copy") }
+        val args = mutableListOf<String>().apply { addAll(base(input)); addAll(listOf("-c:v", "copy")) }
         if (preset.filters.isNotBlank()) args.addAll(listOf("-af", preset.filters))
         args.addAll(FfmpegUtils.audioEncoder("mp4"))
         args.add("-movflags")
