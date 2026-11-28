@@ -453,6 +453,12 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                     project = project,
                     selectedClipIndex = selectedIndex,
                     pixelsPerSecond = timelineZoom,
+                    playheadSec = timelinePosition.toDouble(),
+                    onSeek = { position ->
+                        timelinePosition = position.toFloat()
+                        selectedClipIndex = clipIndexAtTime(project.clips, position)
+                        seekRevision++
+                    },
                     onSelectClip = { index ->
                         selectedClipIndex = index
                         timelinePosition = project.clips.take(index).sumOf { it.effectiveDuration }.toFloat()
@@ -471,7 +477,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                     onMoveOverlay = { id, start, end -> vm.updateOverlay(id) { it.copy(startSec = start, endSec = end) } },
                 )
                 Text(
-                    "Drag audio, text, and overlay blocks along their lanes to reposition them.",
+                    "Tap the time ruler to seek. The cyan line marks the playhead; drag audio, text, and overlay blocks to reposition them.",
                     color = TextMid, style = MaterialTheme.typography.labelMedium,
                 )
             }
