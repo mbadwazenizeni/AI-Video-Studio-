@@ -8,6 +8,7 @@
 //   GEMINI_API_KEY        (optional — free-tier text fallback)
 //   LUMA_API_KEY          (optional — Luma Agents API: video + image generation;
 //                          preferred over Replicate for video/image when present)
+//   SUNO_API_KEY          (optional — Suno music generation; preferred for songs)
 //   REPLICATE_API_TOKEN   (image/video/audio generation fallback; audio/lipsync/TTS)
 //   OPENAI_API_KEY        (optional — text fallback)
 //   *_MODEL               (optional overrides, see MODELS below)
@@ -139,6 +140,57 @@ async function lumaGet(id: string): Promise<{ state: string; url?: string; error
   if (state === "completed") return { state, url: data.output?.[0]?.url };
   if (state === "failed") return { state, error: data.failure_reason ?? data.failure_code ?? "generation failed" };
   return { state };
+}
+
+// ── Suno (music generation) ──────────────────────────────────────────────────
+// Third-party Suno wrapper at https://api.sunoapi.org (Bearer auth). Async:
+// POST /api/v1/generate -> taskId; poll GET /api/v1/generate/record-info.
+// callBackUrl is required, so we point it at the suno-callback no-op sink and
+// poll for results. Pay-as-you-go credits; insufficient balance -> code 429.
+
+const SUNO_BASE = "https://api.sunoapi.org/api/v1";
+
+function sunoKey(): string | undefined {
+  return Deno.env.get("SUNO_API_KEY") || undefined;
+}
+
+async function sunoCreate(body: Record<string, unknown>): Promise<string> {
+  const callBackUrl = `${Deno.env.get("SUPABASE_URL")}/functions/v1/suno-callback`;
+  const res = await fetch(`${SUNO_BASE}/generate`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${sunoKey()}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...body, callBackUrl }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const data = await res.json();
+  if (!res.ok || data.code !== 200) {
+    const msg = String(data.msg ?? res.statusText);
+    if (res.status === 429 || data.code === 429 || /insufficient|credit/i.test(msg)) {
+      throw new Error("Suno has insufficient credits. Add credits at sunoapi.org to enable music generation.");
+    }
+    throw new Error(`Suno: ${msg}`);
+  }
+  return data.data.taskId;
+}
+
+async function sunoGet(taskId: string): Promise<{ state: string; url?: string; error?: string }> {
+  const res = await fetch(`${SUNO_BASE}/generate/record-info?taskId=${taskId}`, {
+    headers: { Authorization: `Bearer ${sunoKey()}` },
+    signal: AbortSignal.timeout(30000),
+  });
+  const data = await res.json();
+  if (!res.ok || data.code !== 200) throw new Error(`Suno poll: ${data.msg ?? res.statusText}`);
+  const d = data.data ?? {};
+  const status = String(d.status ?? "");
+  if (status === "SUCCESS" || status === "FIRST_SUCCESS") {
+    const track = d.response?.sunoData?.[0];
+    const url = track?.audio_url || track?.source_audio_url || track?.stream_audio_url;
+    return url ? { state: "completed", url } : { state: "processing" };
+  }
+  if (["CREATE_TASK_FAILED", "GENERATE_AUDIO_FAILED", "CALLBACK_EXCEPTION", "SENSITIVE_WORD_ERROR"].includes(status)) {
+    return { state: "failed", error: d.errorMessage ?? `Suno ${status}` };
+  }
+  return { state: "processing" };
 }
 
 /** OpenAI-compatible chat completion — used for both Groq and OpenAI. */
@@ -378,7 +430,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const { data: job, error } = await userClient.from("ai_jobs").select("*").eq("id", body.job_id).single();
       if (error || !job) return json({ error: "Job not found" }, 404);
       if (action === "cancel") {
-        if (job.provider_job_id && !String(job.provider ?? "").startsWith("luma:")) await cancelPrediction(job.provider_job_id).catch(() => {});
+        const prov = String(job.provider ?? "");
+        if (job.provider_job_id && !prov.startsWith("luma:") && !prov.startsWith("suno:")) await cancelPrediction(job.provider_job_id).catch(() => {});
         await admin.from("ai_jobs").update({ status: "cancelled" }).eq("id", job.id);
         const { data: fresh } = await admin.from("ai_jobs").select("*").eq("id", job.id).single();
         return json(fresh);
@@ -557,7 +610,22 @@ async function dispatch(admin: any, job: any, uid: string): Promise<void> {
     case "music_from_lyrics": {
       const duration = Math.min(240, Math.max(5, parseInt(params.duration ?? "60", 10) || 60));
       const tags = params.genre ?? "pop, upbeat";
-      if (prompt.trim()) {
+      if (sunoKey()) {
+        const model = Deno.env.get("SUNO_MODEL") ?? "V6";
+        const hasLyrics = !!prompt.trim();
+        const body: Record<string, unknown> = {
+          customMode: true,
+          instrumental: !hasLyrics,
+          model,
+          style: tags.slice(0, 1000),
+          title: (job.title || "AI Video Studio Track").slice(0, 80),
+        };
+        // duration is only valid on V5_5 / V6-series models.
+        if (["V5_5", "V6", "V6_WILD", "V6_MINI"].includes(model)) body.duration = Math.max(10, duration);
+        if (hasLyrics) body.lyrics = prompt.slice(0, 5000);
+        const id = await sunoCreate(body);
+        await set({ status: "processing", provider: `suno:${model}`, provider_job_id: id });
+      } else if (prompt.trim()) {
         await start(MODELS.music, { tags, lyrics: prompt, duration });
       } else {
         await start(MODELS.instrumental, { prompt: tags, duration, model_version: "stereo-large", output_format: "wav" });
@@ -653,6 +721,18 @@ async function advance(admin: any, job: any, uid: string): Promise<void> {
     const g = await lumaGet(job.provider_job_id);
     if (g.state === "failed") {
       await set({ status: "failed", error: `Luma: ${g.error ?? "generation failed"}` });
+      return;
+    }
+    if (g.state !== "completed") {
+      await set({ status: "processing" });
+      return;
+    }
+    first = g.url;
+    outputs = first ? [first] : [];
+  } else if (String(job.provider ?? "").startsWith("suno:")) {
+    const g = await sunoGet(job.provider_job_id);
+    if (g.state === "failed") {
+      await set({ status: "failed", error: `Suno: ${g.error ?? "generation failed"}` });
       return;
     }
     if (g.state !== "completed") {
