@@ -121,6 +121,7 @@ class EditorViewModel : ViewModel() {
     private val undoHistory = mutableListOf<Project>()
     private val redoHistory = mutableListOf<Project>()
     private var pendingSave: kotlinx.coroutines.Job? = null
+    private var editGestureBefore: Project? = null
     private var loaded = false
 
     fun load(projectId: String?) {
@@ -131,20 +132,38 @@ class EditorViewModel : ViewModel() {
         }
     }
 
+    private fun rememberUndo(snapshot: Project) {
+        undoHistory.add(snapshot)
+        if (undoHistory.size > 40) undoHistory.removeAt(0)
+        canUndo = undoHistory.isNotEmpty()
+    }
+
+    fun beginEditGesture() {
+        if (editGestureBefore == null) editGestureBefore = project.value
+    }
+
+    fun endEditGesture() {
+        val before = editGestureBefore ?: return
+        editGestureBefore = null
+        if (project.value == before) return
+        rememberUndo(before)
+        redoHistory.clear()
+        canRedo = false
+    }
+
     private fun mutate(transform: (Project) -> Project) {
         val before = project.value
         val after = transform(before)
         if (after == before) return
-        undoHistory.add(before)
-        if (undoHistory.size > 40) undoHistory.removeAt(0)
+        if (editGestureBefore == null) rememberUndo(before)
         redoHistory.clear()
-        canUndo = undoHistory.isNotEmpty()
         canRedo = false
         project.value = after
         persist(after)
     }
 
     fun undo() {
+        endEditGesture()
         val previous = undoHistory.removeLastOrNull() ?: return
         redoHistory.add(project.value)
         project.value = previous
@@ -154,6 +173,7 @@ class EditorViewModel : ViewModel() {
     }
 
     fun redo() {
+        endEditGesture()
         val next = redoHistory.removeLastOrNull() ?: return
         undoHistory.add(project.value)
         project.value = next
@@ -514,9 +534,11 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                 Text("Trim · drag either handle", color = TextMid, style = MaterialTheme.typography.labelMedium)
                                 val duration = clip.durationSec.toFloat()
                                 val minimumGap = minOf(0.1f, duration)
-                                RangeSlider(
+                                EditingRangeSlider(
+                                    editKey = clip.id,
                                     value = clip.trimStart.toFloat().coerceIn(0f, duration)..clip.effectiveEnd.toFloat().coerceIn(0f, duration),
                                     valueRange = 0f..duration,
+                                    viewModel = vm,
                                     onValueChange = { range ->
                                         val start = range.start.coerceIn(0f, (duration - minimumGap).coerceAtLeast(0f))
                                         val end = range.endInclusive.coerceIn((start + minimumGap).coerceAtMost(duration), duration)
@@ -529,22 +551,22 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                     Text("In ${"%.1f".format(clip.trimStart)}s", color = Cyan, style = MaterialTheme.typography.labelMedium)
                                     Text("Out ${"%.1f".format(clip.effectiveEnd)}s", color = Cyan, style = MaterialTheme.typography.labelMedium)
                                 }
-                                LabeledSlider("Speed", clip.speed, 0.25f, 4f, "x") { v -> vm.updateClip(clip.id) { it.copy(speed = v) } }
-                                LabeledSlider("Volume", clip.volume, 0f, 2f, "x") { v -> vm.updateClip(clip.id) { it.copy(volume = v) } }
+                                LabeledSlider("Speed", clip.speed, 0.25f, 4f, "x", vm) { v -> vm.updateClip(clip.id) { it.copy(speed = v) } }
+                                LabeledSlider("Volume", clip.volume, 0f, 2f, "x", vm) { v -> vm.updateClip(clip.id) { it.copy(volume = v) } }
                             } else if (clip.kind == MediaKind.IMAGE) {
-                                LabeledSlider("Photo duration", clip.durationSec.toFloat(), 1f, 20f, "s") { value ->
+                                LabeledSlider("Photo duration", clip.durationSec.toFloat(), 1f, 20f, "s", vm) { value ->
                                     vm.updateClip(clip.id) { it.copy(durationSec = value.toDouble(), trimStart = 0.0, trimEnd = 0.0) }
                                 }
                             }
-                            LabeledSlider("Fade in", clip.fadeIn, 0f, 5f, "s") { v -> vm.updateClip(clip.id) { it.copy(fadeIn = v) } }
-                            LabeledSlider("Fade out", clip.fadeOut, 0f, 5f, "s") { v -> vm.updateClip(clip.id) { it.copy(fadeOut = v) } }
+                            LabeledSlider("Fade in", clip.fadeIn, 0f, 5f, "s", vm) { v -> vm.updateClip(clip.id) { it.copy(fadeIn = v) } }
+                            LabeledSlider("Fade out", clip.fadeOut, 0f, 5f, "s", vm) { v -> vm.updateClip(clip.id) { it.copy(fadeOut = v) } }
                             if (index > 0) {
                                 ParamField(
                                     ToolParam.Choice("transition", "Transition in", Transitions.ALL, clip.transitionIn),
                                     clip.transitionIn, { v -> vm.updateClip(clip.id) { it.copy(transitionIn = v) } },
                                 )
                                 if (clip.transitionIn != "none") {
-                                    LabeledSlider("Transition length", clip.transitionDurationSec.toFloat(), 0.1f, 2f, "s") { value ->
+                                    LabeledSlider("Transition length", clip.transitionDurationSec.toFloat(), 0.1f, 2f, "s", vm) { value ->
                                         vm.updateClip(clip.id) { it.copy(transitionDurationSec = value.toDouble()) }
                                     }
                                 }
@@ -580,9 +602,11 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                             val minimumGap = minOf(0.1f, duration)
                             val start = track.trimStart.toFloat().coerceIn(0f, (duration - minimumGap).coerceAtLeast(0f))
                             val end = track.effectiveEnd.toFloat().coerceIn((start + minimumGap).coerceAtMost(duration), duration)
-                            RangeSlider(
+                            EditingRangeSlider(
+                                editKey = track.id,
                                 value = start..end,
                                 valueRange = 0f..duration,
+                                viewModel = vm,
                                 onValueChange = { range ->
                                     val trimStart = range.start.coerceIn(0f, (duration - minimumGap).coerceAtLeast(0f))
                                     val trimEnd = range.endInclusive.coerceIn((trimStart + minimumGap).coerceAtMost(duration), duration)
@@ -599,10 +623,10 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                 Text("Out ${"%.1f".format(track.effectiveEnd)}s", color = Cyan, style = MaterialTheme.typography.labelMedium)
                             }
                         }
-                        LabeledSlider("Start at", track.startSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s") { v -> vm.updateAudio(track.id) { it.copy(startSec = v.toDouble()) } }
-                        LabeledSlider("Volume", track.volume, 0f, 2f, "x") { v -> vm.updateAudio(track.id) { it.copy(volume = v) } }
-                        LabeledSlider("Fade in", track.fadeIn, 0f, 8f, "s") { v -> vm.updateAudio(track.id) { it.copy(fadeIn = v) } }
-                        LabeledSlider("Fade out", track.fadeOut, 0f, 8f, "s") { v -> vm.updateAudio(track.id) { it.copy(fadeOut = v) } }
+                        LabeledSlider("Start at", track.startSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s", vm) { v -> vm.updateAudio(track.id) { it.copy(startSec = v.toDouble()) } }
+                        LabeledSlider("Volume", track.volume, 0f, 2f, "x", vm) { v -> vm.updateAudio(track.id) { it.copy(volume = v) } }
+                        LabeledSlider("Fade in", track.fadeIn, 0f, 8f, "s", vm) { v -> vm.updateAudio(track.id) { it.copy(fadeIn = v) } }
+                        LabeledSlider("Fade out", track.fadeOut, 0f, 8f, "s", vm) { v -> vm.updateAudio(track.id) { it.copy(fadeOut = v) } }
                     }
                 }
             }
@@ -635,7 +659,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         )
                         val maxTime = totalDuration.toFloat().coerceAtLeast(0.1f)
                         val maxStart = (maxTime - 0.1f).coerceAtLeast(0f)
-                        LabeledSlider("Start", text.startSec.toFloat(), 0f, maxStart, "s") { value ->
+                        LabeledSlider("Start", text.startSec.toFloat(), 0f, maxStart, "s", vm) { value ->
                             vm.updateText(text.id) { current ->
                                 val start = value.toDouble()
                                 val end = if (current.endSec > 0.0 && current.endSec <= start) (start + 0.1).coerceAtMost(maxTime.toDouble()) else current.endSec
@@ -643,10 +667,10 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                             }
                         }
                         val displayedEnd = text.endSec.takeIf { it > text.startSec }?.toFloat() ?: maxTime
-                        LabeledSlider("End (0 = whole timeline)", displayedEnd, text.startSec.toFloat().coerceAtMost(maxTime), maxTime, "s") { value ->
+                        LabeledSlider("End (0 = whole timeline)", displayedEnd, text.startSec.toFloat().coerceAtMost(maxTime), maxTime, "s", vm) { value ->
                             vm.updateText(text.id) { it.copy(endSec = if (value >= maxTime - 0.05f) 0.0 else value.toDouble()) }
                         }
-                        LabeledSlider("Size", text.sizeFactor, 0.5f, 2f, "x") { value ->
+                        LabeledSlider("Size", text.sizeFactor, 0.5f, 2f, "x", vm) { value ->
                             vm.updateText(text.id) { it.copy(sizeFactor = value) }
                         }
                     }
@@ -671,10 +695,10 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                             ToolParam.Choice("pos", "Position", listOf("tl", "tr", "bl", "br", "center").map { com.aivideostudio.app.core.model.ParamOption(it, it.uppercase()) }, ov.position),
                             ov.position, { v -> vm.updateOverlay(ov.id) { it.copy(position = v) } },
                         )
-                        LabeledSlider("Size", ov.scale, 0.1f, 1f, "x") { v -> vm.updateOverlay(ov.id) { it.copy(scale = v) } }
-                        LabeledSlider("Opacity", ov.opacity, 0.1f, 1f, "") { v -> vm.updateOverlay(ov.id) { it.copy(opacity = v) } }
-                        LabeledSlider("Start", ov.startSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s") { v -> vm.updateOverlay(ov.id) { it.copy(startSec = v.toDouble()) } }
-                        LabeledSlider("End (0 = whole)", ov.endSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s") { v -> vm.updateOverlay(ov.id) { it.copy(endSec = v.toDouble()) } }
+                        LabeledSlider("Size", ov.scale, 0.1f, 1f, "x", vm) { v -> vm.updateOverlay(ov.id) { it.copy(scale = v) } }
+                        LabeledSlider("Opacity", ov.opacity, 0.1f, 1f, "", vm) { v -> vm.updateOverlay(ov.id) { it.copy(opacity = v) } }
+                        LabeledSlider("Start", ov.startSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s", vm) { v -> vm.updateOverlay(ov.id) { it.copy(startSec = v.toDouble()) } }
+                        LabeledSlider("End (0 = whole)", ov.endSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s", vm) { v -> vm.updateOverlay(ov.id) { it.copy(endSec = v.toDouble()) } }
                     }
                 }
             }
@@ -947,12 +971,65 @@ private fun EmptyEditorPreview() {
 }
 
 @Composable
-private fun LabeledSlider(label: String, value: Float, min: Float, max: Float, unit: String, onChange: (Float) -> Unit) {
+private fun LabeledSlider(
+    label: String,
+    value: Float,
+    min: Float,
+    max: Float,
+    unit: String,
+    viewModel: EditorViewModel,
+    onChange: (Float) -> Unit,
+) {
+    var gestureActive by remember(label) { mutableStateOf(false) }
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = TextMid)
             Text("${"%.1f".format(value)} $unit".trim(), style = MaterialTheme.typography.labelMedium, color = Cyan)
         }
-        Slider(value = value.coerceIn(min, max), onValueChange = onChange, valueRange = min..max.coerceAtLeast(min + 0.1f))
+        Slider(
+            value = value.coerceIn(min, max),
+            onValueChange = { newValue ->
+                if (!gestureActive) {
+                    gestureActive = true
+                    viewModel.beginEditGesture()
+                }
+                onChange(newValue)
+            },
+            onValueChangeFinished = {
+                if (gestureActive) {
+                    gestureActive = false
+                    viewModel.endEditGesture()
+                }
+            },
+            valueRange = min..max.coerceAtLeast(min + 0.1f),
+        )
     }
+}
+
+@Composable
+private fun EditingRangeSlider(
+    editKey: String,
+    value: ClosedFloatingPointRange<Float>,
+    valueRange: ClosedFloatingPointRange<Float>,
+    viewModel: EditorViewModel,
+    onValueChange: (ClosedFloatingPointRange<Float>) -> Unit,
+) {
+    var gestureActive by remember(editKey) { mutableStateOf(false) }
+    RangeSlider(
+        value = value,
+        onValueChange = { newValue ->
+            if (!gestureActive) {
+                gestureActive = true
+                viewModel.beginEditGesture()
+            }
+            onValueChange(newValue)
+        },
+        onValueChangeFinished = {
+            if (gestureActive) {
+                gestureActive = false
+                viewModel.endEditGesture()
+            }
+        },
+        valueRange = valueRange,
+    )
 }
