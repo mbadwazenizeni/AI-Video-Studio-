@@ -211,6 +211,20 @@ class CommandBuilderTest {
         assertEquals("/out.mp4", plan.outputPath)
     }
 
+    @Test fun editorUsesSelectedPresetFrameRate() {
+        val project = Project(
+            id = "fps-test", name = "FPS test",
+            clips = listOf(TimelineClip("clip", "/in.mp4", MediaKind.VIDEO, durationSec = 4.0)),
+            platformId = "custom_uhd",
+        )
+        val plan = EditorRenderer.build(
+            project,
+            mapOf("/in.mp4" to videoInfo),
+            "/tmp/work", "/out.mp4", "/fonts", { null }, true,
+        )
+        assertTrue(plan.steps.first().args.any { it.contains("fps=60") })
+    }
+
     @Test fun catalogIntegrity() {
         assertEquals(ToolCatalog.ALL.map { it.id }.distinct().size, ToolCatalog.ALL.size)
         assertTrue(ToolCatalog.ALL.size >= 40)
