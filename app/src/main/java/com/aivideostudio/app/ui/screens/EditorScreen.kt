@@ -110,6 +110,7 @@ class EditorViewModel : ViewModel() {
         Project(id = UUID.randomUUID().toString(), name = "My Project", createdAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis())
     )
     var activeJobId by mutableStateOf<String?>(null)
+    var previewJobId by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
     var errorMessage by mutableStateOf<String?>(null)
         private set
@@ -257,10 +258,30 @@ class EditorViewModel : ViewModel() {
 
     fun removeOverlay(id: String) = mutate { p -> p.copy(overlays = p.overlays.filterNot { it.id == id }) }
 
+    private fun missingSource(project: Project): String? =
+        (project.clips.map { it.path } + project.audioTracks.map { it.path } + project.overlays.map { it.path })
+            .firstOrNull { !File(it).exists() }
+
+    fun preview() {
+        val current = project.value
+        val missing = missingSource(current)
+        if (missing != null) {
+            errorMessage = "Source media is missing: ${File(missing).name}. Remove it from the project or import it again before previewing."
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                AppGraph.projectStore.save(current)
+                previewJobId = JobManager.enqueueProjectPreview(current)
+            }.onFailure {
+                errorMessage = it.message?.take(240) ?: "Could not save the project before previewing."
+            }
+        }
+    }
+
     fun export() {
         val current = project.value
-        val missing = (current.clips.map { it.path } + current.audioTracks.map { it.path } + current.overlays.map { it.path })
-            .firstOrNull { !File(it).exists() }
+        val missing = missingSource(current)
         if (missing != null) {
             errorMessage = "Source media is missing: ${File(missing).name}. Remove it from the project or import it again before exporting."
             return
@@ -285,6 +306,9 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     val project by vm.project.collectAsStateWithLifecycle()
     val jobs by JobManager.jobs.collectAsStateWithLifecycle()
     val job = jobs.firstOrNull { it.id == vm.activeJobId }
+    val previewJob = jobs.firstOrNull { it.id == vm.previewJobId }
+    val previewBusy = previewJob?.status == JobStatus.QUEUED || previewJob?.status == JobStatus.RUNNING
+    val exportBusy = job?.status == JobStatus.QUEUED || job?.status == JobStatus.RUNNING
 
     val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addClips(uris)
@@ -544,6 +568,43 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 }
             }
 
+            // Draft render provides a full-edit review without paying the time/storage cost of final resolution.
+            SectionHeader("Full edit preview", "720p draft")
+            OutlinedButton(
+                onClick = { vm.preview() },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = project.clips.isNotEmpty() && !vm.busy && !previewBusy && !exportBusy,
+            ) {
+                Icon(Icons.Outlined.PlayArrow, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (previewBusy) "Rendering preview…" else "Render full-edit preview")
+            }
+            Text(
+                "Preview renders the whole edit with trims, transitions, audio, titles, and overlays at draft resolution. Final export remains separate.",
+                color = TextMid, style = MaterialTheme.typography.labelMedium,
+            )
+            previewJob?.let { draft ->
+                Card(colors = CardDefaults.cardColors(containerColor = InkElevated), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when (draft.status) {
+                            JobStatus.QUEUED, JobStatus.RUNNING -> {
+                                Text(draft.stage.ifBlank { "Preparing preview" }, color = Cyan, style = MaterialTheme.typography.titleMedium)
+                                LinearProgressIndicator(progress = { draft.progress }, modifier = Modifier.fillMaxWidth(), color = Cyan)
+                                TextButton(onClick = { JobManager.cancel(draft.id) }) { Text("Cancel preview", color = Danger) }
+                            }
+                            JobStatus.SUCCEEDED -> {
+                                Text("Draft preview ready", color = Success, style = MaterialTheme.typography.titleMedium)
+                                draft.outputPath?.let { path ->
+                                    Button(onClick = { navController.navigate(Routes.player(path)) }) { Text("Play full edit") }
+                                }
+                            }
+                            JobStatus.FAILED -> Text(draft.error ?: "Preview render failed", color = Danger)
+                            JobStatus.CANCELLED -> Text("Preview cancelled", color = TextMid)
+                        }
+                    }
+                }
+            }
+
             // ── Export ──
             SectionHeader("Export")
             ParamField(
@@ -570,7 +631,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 Button(
                     onClick = { vm.export() },
                     modifier = Modifier.fillMaxWidth().height(52.dp),
-                    enabled = project.clips.isNotEmpty() && !vm.busy,
+                    enabled = project.clips.isNotEmpty() && !vm.busy && !previewBusy,
                 ) {
                     Icon(Icons.Outlined.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
