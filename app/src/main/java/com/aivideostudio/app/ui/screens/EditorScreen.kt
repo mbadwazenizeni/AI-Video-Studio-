@@ -367,6 +367,19 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     val estimatedOutputBytes = (totalDuration * exportPreset.videoBitrateKbps * 1_000 / 8).toLong().coerceAtLeast(0)
     val availableSpaceBytes = AppGraph.mediaRepository.exportsDir.usableSpace
 
+    LaunchedEffect(project.clips, selectedClipIndex) {
+        if (project.clips.isEmpty()) {
+            selectedClipIndex = 0
+            timelinePosition = 0f
+        } else {
+            val resolvedIndex = selectedClipIndex.coerceIn(0, project.clips.lastIndex)
+            val clipStart = project.clips.take(resolvedIndex).sumOf { it.effectiveDuration }
+            val clipEnd = clipStart + project.clips[resolvedIndex].effectiveDuration
+            selectedClipIndex = resolvedIndex
+            timelinePosition = timelinePosition.coerceIn(clipStart.toFloat(), clipEnd.toFloat())
+        }
+    }
+
     Scaffold(
         containerColor = Ink,
         topBar = {
