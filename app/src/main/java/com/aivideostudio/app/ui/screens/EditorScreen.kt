@@ -84,6 +84,7 @@ import com.aivideostudio.app.core.model.TimelineAudio
 import com.aivideostudio.app.core.model.TimelineClip
 import com.aivideostudio.app.core.model.TimelineOverlay
 import com.aivideostudio.app.core.model.TimelineText
+import com.aivideostudio.app.core.model.TimelineTiming
 import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.core.model.Transitions
 import com.aivideostudio.app.data.JobManager
@@ -403,10 +404,10 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     var timelineZoom by remember(project.id) { mutableStateOf(48f) }
     var seekRevision by remember(project.id) { mutableStateOf(0) }
     var isScrubbing by remember(project.id) { mutableStateOf(false) }
-    val totalDuration = project.clips.sumOf { it.effectiveDuration }
+    val totalDuration = TimelineTiming.duration(project.clips)
     val selectedIndex = selectedClipIndex.coerceIn(0, (project.clips.size - 1).coerceAtLeast(0))
     val selectedClip = project.clips.getOrNull(selectedIndex)
-    val selectedOffset = project.clips.take(selectedIndex).sumOf { it.effectiveDuration }
+    val selectedOffset = TimelineTiming.clipStart(project.clips, selectedIndex)
     val previewPosition = (timelinePosition.toDouble() - selectedOffset).coerceIn(0.0, selectedClip?.effectiveDuration ?: 0.0)
     val exportPreset = PlatformPreset.byId(project.platformId)
     val estimatedOutputBytes = (totalDuration * exportPreset.videoBitrateKbps * 1_000 / 8).toLong().coerceAtLeast(0)
@@ -418,7 +419,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
             timelinePosition = 0f
         } else {
             val resolvedIndex = selectedClipIndex.coerceIn(0, project.clips.lastIndex)
-            val clipStart = project.clips.take(resolvedIndex).sumOf { it.effectiveDuration }
+            val clipStart = TimelineTiming.clipStart(project.clips, resolvedIndex)
             val clipEnd = clipStart + project.clips[resolvedIndex].effectiveDuration
             selectedClipIndex = resolvedIndex
             timelinePosition = timelinePosition.coerceIn(clipStart.toFloat(), clipEnd.toFloat())
@@ -476,7 +477,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 ) {
                     project.clips.forEachIndexed { index, clip ->
                         val isSelected = index == selectedIndex
-                        val clipStart = project.clips.take(index).sumOf { it.effectiveDuration }
+                        val clipStart = TimelineTiming.clipStart(project.clips, index)
                         Card(
                             onClick = {
                                 selectedClipIndex = index
@@ -539,7 +540,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                     },
                     onSelectClip = { index ->
                         selectedClipIndex = index
-                        timelinePosition = project.clips.take(index).sumOf { it.effectiveDuration }.toFloat()
+                        timelinePosition = TimelineTiming.clipStart(project.clips, index).toFloat()
                         seekRevision++
                     },
                     onMoveClip = { from, to ->
@@ -547,7 +548,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         val reordered = project.clips.toMutableList().apply { add(to, removeAt(from)) }
                         vm.moveClip(from, to)
                         selectedClipIndex = reordered.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
-                        timelinePosition = reordered.take(selectedClipIndex).sumOf { it.effectiveDuration }.toFloat()
+                        timelinePosition = TimelineTiming.clipStart(reordered, selectedClipIndex).toFloat()
                         seekRevision++
                     },
                     onMoveAudio = { id, start -> vm.updateAudio(id) { it.copy(startSec = start) } },
@@ -572,7 +573,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 Card(
                     onClick = {
                         selectedClipIndex = index
-                        timelinePosition = project.clips.take(index).sumOf { it.effectiveDuration }.toFloat()
+                        timelinePosition = TimelineTiming.clipStart(project.clips, index).toFloat()
                         seekRevision++
                     },
                     colors = CardDefaults.cardColors(containerColor = InkElevated),
@@ -1014,15 +1015,8 @@ private fun formatBytes(bytes: Long): String {
     return "${"%.1f".format(bytes / 1_000_000.0)} MB"
 }
 
-private fun clipIndexAtTime(clips: List<TimelineClip>, positionSec: Double): Int {
-    if (clips.isEmpty()) return 0
-    var cursor = 0.0
-    clips.forEachIndexed { index, clip ->
-        cursor += clip.effectiveDuration
-        if (positionSec < cursor || index == clips.lastIndex) return index
-    }
-    return clips.lastIndex
-}
+private fun clipIndexAtTime(clips: List<TimelineClip>, positionSec: Double): Int =
+    TimelineTiming.clipIndexAtTime(clips, positionSec)
 
 @Composable
 private fun EmptyEditorPreview() {

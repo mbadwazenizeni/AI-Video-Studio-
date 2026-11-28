@@ -16,6 +16,7 @@ import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.Project
 import com.aivideostudio.app.core.model.TextStyles
 import com.aivideostudio.app.core.model.TimelineClip
+import com.aivideostudio.app.core.model.TimelineTiming
 import com.aivideostudio.app.core.model.ToolCatalog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -122,6 +123,20 @@ class CommandBuilderTest {
         assertTrue(fc.contains("xfade=transition=fade"))
         assertTrue(fc.contains("acrossfade"))
         assertTrue(fc.contains("[xv2]"))
+    }
+
+    @Test fun timelineTimingUsesTransitionOverlapsForStartsAndTotalLength() {
+        val clips = listOf(
+            TimelineClip("a", "/a.mp4", MediaKind.VIDEO, durationSec = 10.0),
+            TimelineClip("b", "/b.mp4", MediaKind.VIDEO, durationSec = 8.0, transitionIn = "fade", transitionDurationSec = 2.0),
+            TimelineClip("c", "/c.mp4", MediaKind.VIDEO, durationSec = 5.0),
+        )
+        assertEquals(8.0, TimelineTiming.clipStart(clips, 1), 0.001)
+        assertEquals(16.0, TimelineTiming.clipStart(clips, 2), 0.001)
+        assertEquals(21.0, TimelineTiming.duration(clips), 0.001)
+        assertEquals(0, TimelineTiming.clipIndexAtTime(clips, 7.9))
+        assertEquals(1, TimelineTiming.clipIndexAtTime(clips, 8.0))
+        assertEquals(2, TimelineTiming.clipIndexAtTime(clips, 16.0))
     }
 
     @Test fun timelineTransitionsCanDifferPerBoundaryAndRespectHardCuts() {
