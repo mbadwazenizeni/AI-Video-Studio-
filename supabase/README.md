@@ -17,14 +17,17 @@ Deployed to project `lxhkkseiqfajcildpgmu` (eu-west-1):
 ```bash
 supabase secrets set REPLICATE_API_TOKEN=r8_xxx
 # optional:
-supabase secrets set OPENAI_API_KEY=sk-xxx
+supabase secrets set GROQ_API_KEY=gsk_xxx      # free-tier text tasks (tried first)
+supabase secrets set OPENAI_API_KEY=sk-xxx     # text fallback
 ```
 
 Or: Supabase Dashboard → Edge Functions → Secrets.
 
-**Both provider accounts need active credit.** A live smoke test verified the keys
-authenticate but returned OpenAI "no credits remaining" and Replicate 402
-"Insufficient credit". Add billing credit before generating media.
+**Text tasks** (lyrics, captions, prompt enhancement, templates) fall back across
+**Groq → OpenAI → Replicate**, so they work on Groq's free tier with no paid credit.
+**Media generation** (image/video/audio) still needs Replicate credit — a live smoke
+test verified the key authenticates but returned Replicate 402 "Insufficient credit".
+Add billing credit before generating media.
 
 ## Redeploy from source
 

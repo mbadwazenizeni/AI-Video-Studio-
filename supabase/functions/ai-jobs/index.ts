@@ -4,8 +4,9 @@
 // into the private ai-outputs bucket.
 //
 // Secrets (Supabase Dashboard → Edge Functions → Secrets):
-//   REPLICATE_API_TOKEN   (required for generation)
-//   OPENAI_API_KEY        (optional — faster/cheaper text tasks)
+//   GROQ_API_KEY          (optional — free-tier text tasks; tried first)
+//   REPLICATE_API_TOKEN   (required for image/video/audio generation)
+//   OPENAI_API_KEY        (optional — text fallback)
 //   *_MODEL               (optional overrides, see MODELS below)
 // SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY are injected automatically.
 
@@ -75,23 +76,24 @@ async function cancelPrediction(id: string): Promise<void> {
   });
 }
 
-/** Synchronous text generation: direct OpenAI when configured, else Replicate-hosted GPT. */
-async function generateText(system: string, user: string): Promise<string> {
-  const openaiKey = Deno.env.get("OPENAI_API_KEY");
-  if (openaiKey) {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${openaiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: Deno.env.get("OPENAI_MODEL") ?? "gpt-4o-mini",
-        messages: [{ role: "system", content: system }, { role: "user", content: user }],
-        temperature: 0.8,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) throw new Error(`OpenAI: ${data.error?.message ?? res.statusText}`);
-    return data.choices?.[0]?.message?.content ?? "";
-  }
+/** OpenAI-compatible chat completion — used for both Groq and OpenAI. */
+async function chatCompletion(url: string, key: string, model: string, system: string, user: string): Promise<string> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      model,
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      temperature: 0.8,
+      max_tokens: 4096,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error?.message ?? res.statusText);
+  return data.choices?.[0]?.message?.content ?? "";
+}
+
+async function replicateText(system: string, user: string): Promise<string> {
   const res = await fetch(`https://api.replicate.com/v1/models/${MODELS.text}/predictions`, {
     method: "POST",
     headers: {
@@ -102,16 +104,54 @@ async function generateText(system: string, user: string): Promise<string> {
     body: JSON.stringify({ input: { prompt: user, system_prompt: system, max_tokens: 2500 } }),
   });
   const data = await res.json();
-  if (!res.ok) throw new Error(`Text model: ${data.detail ?? res.statusText}`);
+  if (!res.ok) throw new Error(data.detail ?? res.statusText);
   if (data.status === "succeeded") return flattenOutput(data.output).join("");
   // Still running: poll briefly.
   for (let i = 0; i < 12; i++) {
     await new Promise((r) => setTimeout(r, 4000));
     const p = await getPrediction(data.id);
     if (p.status === "succeeded") return flattenOutput(p.output).join("");
-    if (p.status === "failed" || p.status === "canceled") throw new Error(`Text model ${p.status}: ${p.error ?? ""}`);
+    if (p.status === "failed" || p.status === "canceled") throw new Error(`${p.status}: ${p.error ?? ""}`);
   }
-  throw new Error("Text model timed out");
+  throw new Error("timed out");
+}
+
+/**
+ * Text generation with automatic provider fallback.
+ * Priority: Groq (free tier) → OpenAI → Replicate. The first configured
+ * provider that succeeds wins; model overrides via GROQ_MODEL / OPENAI_MODEL.
+ */
+async function generateText(system: string, user: string): Promise<string> {
+  const errors: string[] = [];
+  const groqKey = Deno.env.get("GROQ_API_KEY");
+  if (groqKey) {
+    try {
+      return await chatCompletion(
+        "https://api.groq.com/openai/v1/chat/completions",
+        groqKey,
+        Deno.env.get("GROQ_MODEL") ?? "openai/gpt-oss-120b",
+        system,
+        user,
+      );
+    } catch (e) { errors.push(`Groq: ${(e as Error).message}`); }
+  }
+  const openaiKey = Deno.env.get("OPENAI_API_KEY");
+  if (openaiKey) {
+    try {
+      return await chatCompletion(
+        "https://api.openai.com/v1/chat/completions",
+        openaiKey,
+        Deno.env.get("OPENAI_MODEL") ?? "gpt-4o-mini",
+        system,
+        user,
+      );
+    } catch (e) { errors.push(`OpenAI: ${(e as Error).message}`); }
+  }
+  if (Deno.env.get("REPLICATE_API_TOKEN")) {
+    try { return await replicateText(system, user); }
+    catch (e) { errors.push(`Text model: ${(e as Error).message}`); }
+  }
+  throw new Error(errors.length ? errors.join(" | ") : "No text provider configured (add GROQ_API_KEY, OPENAI_API_KEY or REPLICATE_API_TOKEN).");
 }
 
 function flattenOutput(output: unknown): string[] {

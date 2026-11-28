@@ -55,18 +55,27 @@ supabase functions deploy templates
 Supabase Dashboard → **Edge Functions → Secrets** (or CLI):
 
 ```bash
-supabase secrets set REPLICATE_API_TOKEN=r8_xxx        # required — one key powers everything
-supabase secrets set OPENAI_API_KEY=sk-xxx             # optional — faster/cheaper text tasks
+supabase secrets set GROQ_API_KEY=gsk_xxx              # optional — free-tier text tasks (tried first)
+supabase secrets set REPLICATE_API_TOKEN=r8_xxx        # required for image/video/audio generation
+supabase secrets set OPENAI_API_KEY=sk-xxx             # optional — text fallback
 ```
 
-Get a Replicate token at https://replicate.com/account/api-tokens. Without it, jobs fail fast with a clear "Backend not configured" message; offline tools are unaffected.
+Get a Replicate token at https://replicate.com/account/api-tokens and a free Groq
+key at https://console.groq.com/keys. Without a Replicate token, media jobs fail
+fast with a clear "Backend not configured" message; offline tools are unaffected.
 
-> **Billing:** both provider accounts must have active credit. A live smoke test
-> confirmed the keys authenticate, but generation returned **OpenAI "no credits
-> remaining"** and **Replicate 402 "Insufficient credit"**. Add credit at
-> [platform.openai.com/settings/organization/billing](https://platform.openai.com/settings/organization/billing/)
-> and [replicate.com/account/billing](https://replicate.com/account/billing).
-> The edge function surfaces these provider errors verbatim on the job, so the app
+> **Text tasks** (lyrics, caption translation/restyling, prompt enhancement, viral
+> templates) use the first configured provider that succeeds: **Groq → OpenAI →
+> Replicate**. Groq's free tier means these work even with no OpenAI/Replicate
+> credit. A live smoke test generated full lyrics through Groq end-to-end.
+>
+> **Billing for media:** image/video/audio generation still needs Replicate credit
+> (and OpenAI credit if you use it for text). A live smoke test confirmed the keys
+> authenticate, but media generation returned **Replicate 402 "Insufficient
+> credit"**. Add credit at
+> [replicate.com/account/billing](https://replicate.com/account/billing)
+> (and [platform.openai.com/settings/organization/billing](https://platform.openai.com/settings/organization/billing/) if used).
+> The edge function surfaces provider errors verbatim on the job, so the app
 > shows a clear message rather than failing silently.
 
 ### Model overrides (optional)
