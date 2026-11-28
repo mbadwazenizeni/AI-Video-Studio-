@@ -55,6 +55,9 @@ fun TimelineTracks(
     selectedClipIndex: Int,
     onSelectClip: (Int) -> Unit,
     onMoveClip: (Int, Int) -> Unit,
+    onMoveAudio: (String, Double) -> Unit,
+    onMoveText: (String, Double, Double) -> Unit,
+    onMoveOverlay: (String, Double, Double) -> Unit,
 ) {
     val duration = project.clips.sumOf { it.effectiveDuration }.coerceAtLeast(1.0)
     val pixelsPerSecond = 48f
@@ -134,6 +137,8 @@ fun TimelineTracks(
                         widthSec = visibleDuration,
                         pixelsPerSecond = pixelsPerSecond,
                         label = track.name.ifBlank { track.path.substringAfterLast('/') },
+                        onMove = { newStart -> onMoveAudio(track.id, newStart) },
+                        maxStartSec = (duration - visibleDuration).coerceAtLeast(0.0),
                     )
                 }
             }
@@ -146,7 +151,17 @@ fun TimelineTracks(
                 TrackRow("TEXT ${index + 1}", timelineWidth) {
                     val start = text.startSec.coerceIn(0.0, duration)
                     val end = (text.endSec.takeIf { it > start } ?: duration).coerceAtMost(duration)
-                    PositionedBlock(start, end - start, pixelsPerSecond, Pink.copy(alpha = 0.75f), text.text)
+                    val blockDuration = end - start
+                    PositionedBlock(
+                        id = text.id,
+                        startSec = start,
+                        widthSec = blockDuration,
+                        pixelsPerSecond = pixelsPerSecond,
+                        color = Pink.copy(alpha = 0.75f),
+                        label = text.text,
+                        maxStartSec = (duration - blockDuration).coerceAtLeast(0.0),
+                        onMove = { newStart -> onMoveText(text.id, newStart, newStart + blockDuration) },
+                    )
                 }
             }
         }
@@ -158,12 +173,16 @@ fun TimelineTracks(
                 TrackRow("OVERLAY ${index + 1}", timelineWidth) {
                     val start = overlay.startSec.coerceIn(0.0, duration)
                     val end = (overlay.endSec.takeIf { it > start } ?: duration).coerceAtMost(duration)
+                    val blockDuration = end - start
                     PositionedBlock(
-                        start,
-                        end - start,
-                        pixelsPerSecond,
-                        InkElevated,
-                        overlay.path.substringAfterLast('/'),
+                        id = overlay.id,
+                        startSec = start,
+                        widthSec = blockDuration,
+                        pixelsPerSecond = pixelsPerSecond,
+                        color = InkElevated,
+                        label = overlay.path.substringAfterLast('/'),
+                        maxStartSec = (duration - blockDuration).coerceAtLeast(0.0),
+                        onMove = { newStart -> onMoveOverlay(overlay.id, newStart, newStart + blockDuration) },
                     )
                 }
             }
@@ -199,17 +218,38 @@ private fun WaveformBlock(
     widthSec: Double,
     pixelsPerSecond: Float,
     label: String,
+    maxStartSec: Double,
+    onMove: (Double) -> Unit,
 ) {
     val context = LocalContext.current
     val waveform by produceState<File?>(initialValue = null, audioPath) {
         value = WaveformRepository.imageFor(context, audioPath)
     }
     val width = (widthSec.toFloat() * pixelsPerSecond).dp
+    var dragOffsetPx by remember(audioPath) { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
     if (width <= 0.dp) return
     Box(
         Modifier.offset(x = (startSec.toFloat() * pixelsPerSecond).dp)
+            .offset { IntOffset(dragOffsetPx.roundToInt(), 0) }
             .width(width).fillMaxHeight().padding(4.dp)
-            .clip(RoundedCornerShape(7.dp)).background(Cyan.copy(alpha = 0.28f)),
+            .clip(RoundedCornerShape(7.dp)).background(Cyan.copy(alpha = 0.28f))
+            .pointerInput(audioPath, startSec, maxStartSec) {
+                detectDragGestures(
+                    onDragEnd = {
+                        val moved = startSec + (dragOffsetPx / density.density / pixelsPerSecond).toDouble()
+                        onMove(moved.coerceIn(0.0, maxStartSec))
+                        dragOffsetPx = 0f
+                    },
+                    onDragCancel = { dragOffsetPx = 0f },
+                ) { change, dragAmount ->
+                    change.consume()
+                    dragOffsetPx = (dragOffsetPx + dragAmount.x).coerceIn(
+                        (-startSec * pixelsPerSecond.toDouble() * density.density.toDouble()).toFloat(),
+                        ((maxStartSec - startSec) * pixelsPerSecond.toDouble() * density.density.toDouble()).toFloat(),
+                    )
+                }
+            },
         contentAlignment = Alignment.CenterStart,
     ) {
         waveform?.let { image ->
@@ -226,21 +266,43 @@ private fun WaveformBlock(
 
 @Composable
 private fun PositionedBlock(
+    id: String,
     startSec: Double,
     widthSec: Double,
     pixelsPerSecond: Float,
     color: Color,
     label: String,
+    maxStartSec: Double,
+    onMove: (Double) -> Unit,
 ) {
     val width = (widthSec.toFloat() * pixelsPerSecond).dp
+    var dragOffsetPx by remember(id) { mutableFloatStateOf(0f) }
+    val density = LocalDensity.current
     if (width <= 0.dp) {
         TrackPlaceholder("No duration")
         return
     }
     Box(
         Modifier.offset(x = (startSec.toFloat() * pixelsPerSecond).dp)
+            .offset { IntOffset(dragOffsetPx.roundToInt(), 0) }
             .width(width).fillMaxHeight().padding(4.dp)
-            .clip(RoundedCornerShape(7.dp)).background(color),
+            .clip(RoundedCornerShape(7.dp)).background(color)
+            .pointerInput(id, startSec, maxStartSec) {
+                detectDragGestures(
+                    onDragEnd = {
+                        val moved = startSec + (dragOffsetPx / density.density / pixelsPerSecond).toDouble()
+                        onMove(moved.coerceIn(0.0, maxStartSec))
+                        dragOffsetPx = 0f
+                    },
+                    onDragCancel = { dragOffsetPx = 0f },
+                ) { change, dragAmount ->
+                    change.consume()
+                    dragOffsetPx = (dragOffsetPx + dragAmount.x).coerceIn(
+                        (-startSec * pixelsPerSecond.toDouble() * density.density.toDouble()).toFloat(),
+                        ((maxStartSec - startSec) * pixelsPerSecond.toDouble() * density.density.toDouble()).toFloat(),
+                    )
+                }
+            },
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(label, Modifier.padding(horizontal = 7.dp), color = Color.White, maxLines = 1, style = MaterialTheme.typography.labelSmall)
