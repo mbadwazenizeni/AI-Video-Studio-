@@ -445,7 +445,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                     valueRange = 0f..duration,
                                     onValueChange = { range ->
                                         val start = range.start.coerceIn(0f, (duration - minimumGap).coerceAtLeast(0f))
-                                        val end = range.end.coerceIn((start + minimumGap).coerceAtMost(duration), duration)
+                                        val end = range.endInclusive.coerceIn((start + minimumGap).coerceAtMost(duration), duration)
                                         vm.updateClip(clip.id) { current ->
                                             current.copy(trimStart = start.toDouble(), trimEnd = if (end >= duration - 0.05f) 0.0 else end.toDouble())
                                         }
