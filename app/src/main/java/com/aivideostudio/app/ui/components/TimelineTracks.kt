@@ -3,6 +3,7 @@ package com.aivideostudio.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,6 +56,8 @@ fun TimelineTracks(
     project: Project,
     selectedClipIndex: Int,
     pixelsPerSecond: Float,
+    playheadSec: Double,
+    onSeek: (Double) -> Unit,
     onSelectClip: (Int) -> Unit,
     onMoveClip: (Int, Int) -> Unit,
     onMoveAudio: (String, Double) -> Unit,
@@ -74,16 +77,31 @@ fun TimelineTracks(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("TIME", Modifier.width(68.dp), color = TextMid, style = MaterialTheme.typography.labelSmall)
-            Row {
-                (0..ceil(duration).toInt() step rulerStep).forEach { second ->
-                    Text("${second}s", Modifier.width((rulerStep * pixelsPerSecond).dp), color = TextMid, style = MaterialTheme.typography.labelSmall)
+        val densityScale = LocalDensity.current.density
+        Box(
+            Modifier.width(68.dp + timelineWidth).height(20.dp)
+                .pointerInput(duration, pixelsPerSecond) {
+                    detectTapGestures { offset ->
+                        val time = ((offset.x / densityScale - 68f) / pixelsPerSecond).coerceIn(0f, duration.toFloat())
+                        onSeek(time.toDouble())
+                    }
+                },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("TIME", Modifier.width(68.dp), color = TextMid, style = MaterialTheme.typography.labelSmall)
+                Row {
+                    (0..ceil(duration).toInt() step rulerStep).forEach { second ->
+                        Text("${second}s", Modifier.width((rulerStep * pixelsPerSecond).dp), color = TextMid, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
+            Box(
+                Modifier.offset(x = (68f + playheadSec.toFloat().coerceIn(0f, duration.toFloat()) * pixelsPerSecond).dp)
+                    .width(2.dp).height(20.dp).background(Cyan).zIndex(2f),
+            )
         }
 
-        TrackRow("VIDEO", timelineWidth) {
+        TrackRow("VIDEO", timelineWidth, playheadSec, pixelsPerSecond) {
             Row(Modifier.fillMaxHeight()) {
                 project.clips.forEachIndexed { index, clip ->
                     val width = (clip.effectiveDuration.toFloat() * pixelsPerSecond).dp
@@ -125,10 +143,10 @@ fun TimelineTracks(
         }
 
         if (project.audioTracks.isEmpty()) {
-            TrackRow("AUDIO", timelineWidth) { TrackPlaceholder("Add music or voice") }
+            TrackRow("AUDIO", timelineWidth, playheadSec, pixelsPerSecond) { TrackPlaceholder("Add music or voice") }
         } else {
             project.audioTracks.forEachIndexed { index, track ->
-                TrackRow("AUDIO ${index + 1}", timelineWidth) {
+                TrackRow("AUDIO ${index + 1}", timelineWidth, playheadSec, pixelsPerSecond) {
                     val start = track.startSec.coerceIn(0.0, duration)
                     val remaining = (duration - start).coerceAtLeast(0.0)
                     val sourceDuration = track.effectiveDuration.takeIf { it > 0.0 }
@@ -149,10 +167,10 @@ fun TimelineTracks(
         }
 
         if (project.texts.isEmpty()) {
-            TrackRow("TEXT", timelineWidth) { TrackPlaceholder("Add titles or captions") }
+            TrackRow("TEXT", timelineWidth, playheadSec, pixelsPerSecond) { TrackPlaceholder("Add titles or captions") }
         } else {
             project.texts.forEachIndexed { index, text ->
-                TrackRow("TEXT ${index + 1}", timelineWidth) {
+                TrackRow("TEXT ${index + 1}", timelineWidth, playheadSec, pixelsPerSecond) {
                     val start = text.startSec.coerceIn(0.0, duration)
                     val end = (text.endSec.takeIf { it > start } ?: duration).coerceAtMost(duration)
                     val blockDuration = end - start
@@ -171,10 +189,10 @@ fun TimelineTracks(
         }
 
         if (project.overlays.isEmpty()) {
-            TrackRow("OVERLAY", timelineWidth) { TrackPlaceholder("Add picture-in-picture media") }
+            TrackRow("OVERLAY", timelineWidth, playheadSec, pixelsPerSecond) { TrackPlaceholder("Add picture-in-picture media") }
         } else {
             project.overlays.forEachIndexed { index, overlay ->
-                TrackRow("OVERLAY ${index + 1}", timelineWidth) {
+                TrackRow("OVERLAY ${index + 1}", timelineWidth, playheadSec, pixelsPerSecond) {
                     val start = overlay.startSec.coerceIn(0.0, duration)
                     val end = (overlay.endSec.takeIf { it > start } ?: duration).coerceAtMost(duration)
                     val blockDuration = end - start
@@ -205,13 +223,25 @@ private fun clipIndexAtTime(clips: List<com.aivideostudio.app.core.model.Timelin
 }
 
 @Composable
-private fun TrackRow(label: String, timelineWidth: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
+private fun TrackRow(
+    label: String,
+    timelineWidth: androidx.compose.ui.unit.Dp,
+    playheadSec: Double,
+    pixelsPerSecond: Float,
+    content: @Composable () -> Unit,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.width(68.dp), color = TextMid, style = MaterialTheme.typography.labelSmall, maxLines = 1)
         Box(
             Modifier.width(timelineWidth).height(42.dp).background(Color(0xFF11111B), RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.CenterStart,
-        ) { content() }
+        ) {
+            content()
+            Box(
+                Modifier.offset(x = (playheadSec.toFloat() * pixelsPerSecond).dp)
+                    .width(2.dp).fillMaxHeight().background(Cyan).zIndex(3f),
+            )
+        }
     }
 }
 
