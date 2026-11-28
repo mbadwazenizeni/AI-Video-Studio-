@@ -40,7 +40,7 @@ androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.re
 ffmpeg-kit-full-gpl = { group = "dev.ffmpegkit-maintained", name = "ffmpeg-kit-full-gpl", version.ref = "ffmpeg" }
 ffmpeg-kit-full = { group = "dev.ffmpegkit-maintained", name = "ffmpeg-kit-full", version.ref = "ffmpeg" }
 vosk-android = { group = "com.alphacephei", name = "vosk-android", version.ref = "vosk" }
-mlkit-selfie-segmentation = { group = "com.google.mlkit", name = "selfie-segmentation", version.ref = "mlkitSegmentation" }
+mlkit-selfie-segmentation = { group = "com.google.mlkit", name = "segmentation-selfie", version.ref = "mlkitSegmentation" }
 supabase-bom = { group = "io.github.jan-tennert.supabase", name = "bom", version.ref = "supabaseBom" }
 supabase-auth = { group = "io.github.jan-tennert.supabase", name = "auth-kt" }
 supabase-postgrest = { group = "io.github.jan-tennert.supabase", name = "postgrest-kt" }
