@@ -29,7 +29,7 @@ object EditorRenderer {
         val w = preset.defaultW
         val h = preset.defaultH
         val fit = runCatching { FitMode.valueOf(project.fitMode) }.getOrDefault(FitMode.FIT_PAD)
-        val fps = 30
+        val fps = preset.fps
         val steps = mutableListOf<CommandStep>()
         val n = project.clips.size
 

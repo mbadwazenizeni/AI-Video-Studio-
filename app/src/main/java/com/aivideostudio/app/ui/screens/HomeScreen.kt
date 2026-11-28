@@ -2,6 +2,7 @@ package com.aivideostudio.app.ui.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -26,6 +29,8 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -63,11 +68,13 @@ import com.aivideostudio.app.ui.theme.Violet
 fun HomeScreen(navController: NavHostController) {
     val context = LocalContext.current
     val jobs by JobManager.jobs.collectAsStateWithLifecycle()
+    val projects by AppGraph.projectStore.projects.collectAsStateWithLifecycle()
     val recent = jobs.take(4)
+    val recentProjects = projects.sortedByDescending { it.updatedAt }.take(5)
     val featured = listOf("auto_captions", "background_ai", "platform_resize", "slideshow", "compress_video", "voice_changer")
         .map { ToolCatalog.byId(it) }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // Hero
         Box(
             Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(24.dp))
@@ -93,7 +100,7 @@ fun HomeScreen(navController: NavHostController) {
                 Text("Create. Edit. Go viral.", style = MaterialTheme.typography.headlineMedium, color = Color.White)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "${ToolCatalog.ALL.size} offline tools · 14 AI services · up to 4K UHD",
+                    "${ToolCatalog.ALL.size} offline tools · 14 AI services · 4K export options",
                     style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f),
                 )
                 Spacer(Modifier.height(16.dp))
@@ -155,6 +162,29 @@ fun HomeScreen(navController: NavHostController) {
                             }
                         },
                     )
+                }
+            }
+        }
+        if (recentProjects.isNotEmpty()) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                SectionHeader("Continue editing", "All projects", { navController.navigate(Routes.PROJECTS) })
+            }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(recentProjects.size) { index ->
+                    val project = recentProjects[index]
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = androidx.compose.ui.graphics.Color(0xFF1B1B2A)),
+                        modifier = Modifier.width(220.dp).clickable { navController.navigate(Routes.editor(project.id)) },
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(project.name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                            Text("${project.clips.size} clips · ${project.audioTracks.size} audio tracks", color = TextMid, style = MaterialTheme.typography.bodyMedium)
+                            Text("Tap to continue", color = Cyan, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
                 }
             }
         }

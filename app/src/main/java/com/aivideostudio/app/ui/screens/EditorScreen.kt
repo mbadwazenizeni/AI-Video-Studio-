@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -22,6 +25,8 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Redo
+import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.AlertDialog
@@ -42,12 +47,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -72,6 +86,7 @@ import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.core.model.Transitions
 import com.aivideostudio.app.data.JobManager
 import com.aivideostudio.app.engine.MediaProbe
+import com.aivideostudio.app.ui.components.MediaThumbnail
 import com.aivideostudio.app.ui.components.ParamField
 import com.aivideostudio.app.ui.components.SectionHeader
 import com.aivideostudio.app.ui.navigation.Routes
@@ -81,7 +96,9 @@ import com.aivideostudio.app.ui.theme.Ink
 import com.aivideostudio.app.ui.theme.InkElevated
 import com.aivideostudio.app.ui.theme.Success
 import com.aivideostudio.app.ui.theme.TextMid
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
@@ -92,6 +109,15 @@ class EditorViewModel : ViewModel() {
     )
     var activeJobId by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
+    var errorMessage by mutableStateOf<String?>(null)
+        private set
+    var canUndo by mutableStateOf(false)
+        private set
+    var canRedo by mutableStateOf(false)
+        private set
+    private val undoHistory = mutableListOf<Project>()
+    private val redoHistory = mutableListOf<Project>()
+    private var pendingSave: kotlinx.coroutines.Job? = null
     private var loaded = false
 
     fun load(projectId: String?) {
@@ -103,18 +129,55 @@ class EditorViewModel : ViewModel() {
     }
 
     private fun mutate(transform: (Project) -> Project) {
-        project.value = transform(project.value)
-        viewModelScope.launch { AppGraph.projectStore.save(project.value) }
+        val before = project.value
+        val after = transform(before)
+        if (after == before) return
+        undoHistory.add(before)
+        if (undoHistory.size > 40) undoHistory.removeAt(0)
+        redoHistory.clear()
+        canUndo = undoHistory.isNotEmpty()
+        canRedo = false
+        project.value = after
+        persist(after)
+    }
+
+    fun undo() {
+        val previous = undoHistory.removeLastOrNull() ?: return
+        redoHistory.add(project.value)
+        project.value = previous
+        canUndo = undoHistory.isNotEmpty()
+        canRedo = true
+        persist(previous)
+    }
+
+    fun redo() {
+        val next = redoHistory.removeLastOrNull() ?: return
+        undoHistory.add(project.value)
+        project.value = next
+        canUndo = true
+        canRedo = redoHistory.isNotEmpty()
+        persist(next)
+    }
+
+    private fun persist(value: Project) {
+        pendingSave?.cancel()
+        pendingSave = viewModelScope.launch {
+            delay(350)
+            runCatching { AppGraph.projectStore.save(value) }
+                .onFailure { errorMessage = it.message?.take(240) ?: "Could not save this project." }
+        }
     }
 
     fun rename(name: String) = mutate { it.copy(name = name) }
     fun setPlatform(id: String) = mutate { it.copy(platformId = id) }
     fun setFit(mode: String) = mutate { it.copy(fitMode = mode) }
+    fun clearError() { errorMessage = null }
 
     fun addClips(uris: List<Uri>) {
         viewModelScope.launch {
             busy = true
-            runCatching {
+            errorMessage = null
+            try {
                 val clips = uris.map { uri ->
                     val path = AppGraph.mediaRepository.import(uri)
                     val info = MediaProbe.probe(path)
@@ -126,8 +189,11 @@ class EditorViewModel : ViewModel() {
                     )
                 }
                 mutate { it.copy(clips = it.clips + clips) }
+            } catch (error: Exception) {
+                errorMessage = error.message?.take(240) ?: "Could not import the selected media."
+            } finally {
+                busy = false
             }
-            busy = false
         }
     }
 
@@ -146,7 +212,8 @@ class EditorViewModel : ViewModel() {
 
     fun addAudio(uri: Uri) {
         viewModelScope.launch {
-            runCatching {
+            errorMessage = null
+            try {
                 val path = AppGraph.mediaRepository.import(uri)
                 val info = MediaProbe.probe(path)
                 val track = TimelineAudio(
@@ -154,6 +221,8 @@ class EditorViewModel : ViewModel() {
                     durationSec = info.durationSec,
                 )
                 mutate { it.copy(audioTracks = it.audioTracks + track) }
+            } catch (error: Exception) {
+                errorMessage = error.message?.take(240) ?: "Could not import the audio track."
             }
         }
     }
@@ -170,10 +239,13 @@ class EditorViewModel : ViewModel() {
 
     fun addOverlay(uri: Uri) {
         viewModelScope.launch {
-            runCatching {
+            errorMessage = null
+            try {
                 val path = AppGraph.mediaRepository.import(uri)
                 val kind = MediaKind.fromPath(path) ?: MediaKind.IMAGE
                 mutate { it.copy(overlays = it.overlays + TimelineOverlay(UUID.randomUUID().toString(), path, kind)) }
+            } catch (error: Exception) {
+                errorMessage = error.message?.take(240) ?: "Could not import the overlay."
             }
         }
     }
@@ -184,9 +256,20 @@ class EditorViewModel : ViewModel() {
     fun removeOverlay(id: String) = mutate { p -> p.copy(overlays = p.overlays.filterNot { it.id == id }) }
 
     fun export() {
+        val current = project.value
+        val missing = (current.clips.map { it.path } + current.audioTracks.map { it.path } + current.overlays.map { it.path })
+            .firstOrNull { !File(it).exists() }
+        if (missing != null) {
+            errorMessage = "Source media is missing: ${File(missing).name}. Remove it from the project or import it again before exporting."
+            return
+        }
         viewModelScope.launch {
-            AppGraph.projectStore.save(project.value)
-            activeJobId = JobManager.enqueueProjectExport(project.value)
+            runCatching {
+                AppGraph.projectStore.save(current)
+                activeJobId = JobManager.enqueueProjectExport(current)
+            }.onFailure {
+                errorMessage = it.message?.take(240) ?: "Could not save the project before export."
+            }
         }
     }
 }
@@ -212,7 +295,18 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     }
 
     var showTextDialog by remember { mutableStateOf(false) }
+    var selectedClipIndex by remember(project.id) { mutableStateOf(0) }
+    var timelinePosition by remember(project.id) { mutableStateOf(0f) }
+    var seekRevision by remember(project.id) { mutableStateOf(0) }
+    var isScrubbing by remember(project.id) { mutableStateOf(false) }
     val totalDuration = project.clips.sumOf { it.effectiveDuration }
+    val selectedIndex = selectedClipIndex.coerceIn(0, (project.clips.size - 1).coerceAtLeast(0))
+    val selectedClip = project.clips.getOrNull(selectedIndex)
+    val selectedOffset = project.clips.take(selectedIndex).sumOf { it.effectiveDuration }
+    val previewPosition = (timelinePosition.toDouble() - selectedOffset).coerceIn(0.0, selectedClip?.effectiveDuration ?: 0.0)
+    val exportPreset = PlatformPreset.byId(project.platformId)
+    val estimatedOutputBytes = (totalDuration * exportPreset.videoBitrateKbps * 1_000 / 8).toLong().coerceAtLeast(0)
+    val availableSpaceBytes = AppGraph.mediaRepository.exportsDir.usableSpace
 
     Scaffold(
         containerColor = Ink,
@@ -222,6 +316,14 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.Outlined.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { vm.undo() }, enabled = vm.canUndo) {
+                        Icon(Icons.Outlined.Undo, contentDescription = "Undo", tint = if (vm.canUndo) Cyan else TextMid)
+                    }
+                    IconButton(onClick = { vm.redo() }, enabled = vm.canRedo) {
+                        Icon(Icons.Outlined.Redo, contentDescription = "Redo", tint = if (vm.canRedo) Cyan else TextMid)
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Ink),
@@ -241,6 +343,64 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 color = TextMid, style = MaterialTheme.typography.labelMedium,
             )
 
+            // A focused preview and clip strip put the primary editing loop above the detailed controls.
+            selectedClip?.let { clip ->
+                EditorClipPreview(clip, previewPosition, seekRevision, isScrubbing) { clipPosition ->
+                    timelinePosition = (selectedOffset + clipPosition).toFloat()
+                }
+            } ?: EmptyEditorPreview()
+            SectionHeader("Timeline", "${"%.1f".format(totalDuration)} sec")
+            if (project.clips.isEmpty()) {
+                Text("Add a video or photo to begin building your timeline.", color = TextMid, style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    project.clips.forEachIndexed { index, clip ->
+                        val isSelected = index == selectedIndex
+                        val clipStart = project.clips.take(index).sumOf { it.effectiveDuration }
+                        Card(
+                            onClick = {
+                                selectedClipIndex = index
+                                timelinePosition = clipStart.toFloat()
+                                seekRevision++
+                            },
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isSelected) Cyan.copy(alpha = 0.18f) else InkElevated,
+                            ),
+                            modifier = Modifier.width((clip.effectiveDuration * 18).dp.coerceIn(104.dp, 210.dp)),
+                        ) {
+                            Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                MediaThumbnail(clip.path, clip.kind, Modifier.fillMaxWidth().height(68.dp))
+                                Text("CLIP ${index + 1}", color = if (isSelected) Cyan else TextMid, style = MaterialTheme.typography.labelMedium)
+                                Text(File(clip.path).name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                Text("${"%.1f".format(clip.effectiveDuration)} sec", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+                if (totalDuration > 0.0) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Playhead", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                        Text("${"%.1f".format(timelinePosition)} / ${"%.1f".format(totalDuration)} sec", color = Cyan, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Slider(
+                        value = timelinePosition.coerceIn(0f, totalDuration.toFloat()),
+                        valueRange = 0f..totalDuration.toFloat().coerceAtLeast(0.1f),
+                        onValueChange = { value ->
+                            isScrubbing = true
+                            timelinePosition = value
+                            selectedClipIndex = clipIndexAtTime(project.clips, value.toDouble())
+                        },
+                        onValueChangeFinished = {
+                            isScrubbing = false
+                            seekRevision++
+                        },
+                    )
+                }
+            }
+
             // ── Clips ──
             SectionHeader("Video / photo clips")
             OutlinedButton(onClick = { clipPicker.launch(arrayOf("video/*", "image/*")) }, modifier = Modifier.fillMaxWidth()) {
@@ -250,7 +410,15 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
             }
             if (vm.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             project.clips.forEachIndexed { index, clip ->
-                Card(colors = CardDefaults.cardColors(containerColor = InkElevated), modifier = Modifier.fillMaxWidth()) {
+                Card(
+                    onClick = {
+                        selectedClipIndex = index
+                        timelinePosition = project.clips.take(index).sumOf { it.effectiveDuration }.toFloat()
+                        seekRevision++
+                    },
+                    colors = CardDefaults.cardColors(containerColor = InkElevated),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(if (clip.kind == MediaKind.IMAGE) Icons.Outlined.Movie else Icons.Outlined.Movie, contentDescription = null, tint = Cyan, modifier = Modifier.size(18.dp))
@@ -260,24 +428,32 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                             IconButton(onClick = { vm.moveClip(clip.id, false) }) { Text("↓", color = Cyan) }
                             IconButton(onClick = { vm.removeClip(clip.id) }) { Icon(Icons.Outlined.Delete, contentDescription = "Remove", tint = Danger, modifier = Modifier.size(17.dp)) }
                         }
-                        if (clip.kind == MediaKind.VIDEO && clip.durationSec > 0) {
-                            LabeledSlider("Trim start", clip.trimStart.toFloat(), 0f, clip.durationSec.toFloat(), "s") { v -> vm.updateClip(clip.id) { it.copy(trimStart = v.toDouble().coerceAtMost(it.effectiveEnd - 0.1)) } }
-                            LabeledSlider("Trim end (0 = full)", clip.trimEnd.toFloat(), 0f, clip.durationSec.toFloat(), "s") { v -> vm.updateClip(clip.id) { it.copy(trimEnd = v.toDouble()) } }
-                            LabeledSlider("Speed", clip.speed, 0.25f, 4f, "x") { v -> vm.updateClip(clip.id) { it.copy(speed = v) } }
-                            LabeledSlider("Volume", clip.volume, 0f, 2f, "x") { v -> vm.updateClip(clip.id) { it.copy(volume = v) } }
-                        }
-                        LabeledSlider("Fade in", clip.fadeIn, 0f, 5f, "s") { v -> vm.updateClip(clip.id) { it.copy(fadeIn = v) } }
-                        LabeledSlider("Fade out", clip.fadeOut, 0f, 5f, "s") { v -> vm.updateClip(clip.id) { it.copy(fadeOut = v) } }
-                        if (index > 0) {
+                        if (index == selectedIndex) {
+                            if (clip.kind == MediaKind.VIDEO && clip.durationSec > 0) {
+                                LabeledSlider("Trim start", clip.trimStart.toFloat(), 0f, clip.durationSec.toFloat(), "s") { v -> vm.updateClip(clip.id) { it.copy(trimStart = v.toDouble().coerceAtMost(it.effectiveEnd - 0.1)) } }
+                                LabeledSlider("Trim end (0 = full)", clip.trimEnd.toFloat(), 0f, clip.durationSec.toFloat(), "s") { v ->
+                                    vm.updateClip(clip.id) { current ->
+                                        current.copy(trimEnd = if (v <= 0f) 0.0 else v.toDouble().coerceAtLeast(current.trimStart + 0.1))
+                                    }
+                                }
+                                LabeledSlider("Speed", clip.speed, 0.25f, 4f, "x") { v -> vm.updateClip(clip.id) { it.copy(speed = v) } }
+                                LabeledSlider("Volume", clip.volume, 0f, 2f, "x") { v -> vm.updateClip(clip.id) { it.copy(volume = v) } }
+                            }
+                            LabeledSlider("Fade in", clip.fadeIn, 0f, 5f, "s") { v -> vm.updateClip(clip.id) { it.copy(fadeIn = v) } }
+                            LabeledSlider("Fade out", clip.fadeOut, 0f, 5f, "s") { v -> vm.updateClip(clip.id) { it.copy(fadeOut = v) } }
+                            if (index > 0) {
+                                ParamField(
+                                    ToolParam.Choice("transition", "Transition in", Transitions.ALL, clip.transitionIn),
+                                    clip.transitionIn, { v -> vm.updateClip(clip.id) { it.copy(transitionIn = v) } },
+                                )
+                            }
                             ParamField(
-                                ToolParam.Choice("transition", "Transition in", Transitions.ALL, clip.transitionIn),
-                                clip.transitionIn, { v -> vm.updateClip(clip.id) { it.copy(transitionIn = v) } },
+                                ToolParam.Choice("look", "Look", LookPresets.ALL.map { com.aivideostudio.app.core.model.ParamOption(it.id, it.label) }, clip.lookId),
+                                clip.lookId, { v -> vm.updateClip(clip.id) { it.copy(lookId = v) } },
                             )
+                        } else {
+                            Text("Tap to select and edit this clip", color = TextMid, style = MaterialTheme.typography.labelMedium)
                         }
-                        ParamField(
-                            ToolParam.Choice("look", "Look", LookPresets.ALL.map { com.aivideostudio.app.core.model.ParamOption(it.id, it.label) }, clip.lookId),
-                            clip.lookId, { v -> vm.updateClip(clip.id) { it.copy(lookId = v) } },
-                        )
                     }
                 }
             }
@@ -359,6 +535,17 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 ToolParam.Choice("fit", "Reframe mode", FitMode.entries.map { com.aivideostudio.app.core.model.ParamOption(it.name, it.label) }, project.fitMode),
                 project.fitMode, { vm.setFit(it) },
             )
+            Text(
+                "Output: ${exportPreset.defaultW} × ${exportPreset.defaultH} at ${exportPreset.fps} fps · estimated file ${formatBytes(estimatedOutputBytes)} · free space ${formatBytes(availableSpaceBytes)}",
+                color = TextMid, style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "Lower-resolution footage may be upscaled to fit. Upscaling changes output dimensions but does not restore source detail.",
+                color = TextMid, style = MaterialTheme.typography.labelMedium,
+            )
+            if (availableSpaceBytes < estimatedOutputBytes * 1.5) {
+                Text("Storage may be low for this export. Free up space before rendering to avoid an incomplete file.", color = Danger, style = MaterialTheme.typography.labelMedium)
+            }
 
             if (job == null || job.status.isTerminal) {
                 Button(
@@ -401,6 +588,15 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
         }
     }
 
+    vm.errorMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { vm.clearError() },
+            title = { Text("Project action failed") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { vm.clearError() }) { Text("OK") } },
+        )
+    }
+
     if (showTextDialog) {
         var text by remember { mutableStateOf("") }
         var styleId by remember { mutableStateOf("viral_bold") }
@@ -429,6 +625,108 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
             },
             dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun EditorClipPreview(
+    clip: TimelineClip,
+    seekToSec: Double,
+    seekRevision: Int,
+    isScrubbing: Boolean,
+    onPositionChanged: (Double) -> Unit,
+) {
+    val context = LocalContext.current
+    val file = remember(clip.path) { File(clip.path) }
+    val player = remember(clip.path, clip.trimStart, clip.effectiveEnd, clip.speed) {
+        if (clip.kind == MediaKind.VIDEO && file.exists()) {
+            ExoPlayer.Builder(context).build().apply {
+                val startMs = (clip.trimStart * 1_000).toLong().coerceAtLeast(0)
+                val endMs = (clip.effectiveEnd * 1_000).toLong().coerceAtLeast(startMs + 1)
+                val mediaItem = MediaItem.Builder()
+                    .setUri(file.absolutePath)
+                    .setClippingConfiguration(
+                        MediaItem.ClippingConfiguration.Builder()
+                            .setStartPositionMs(startMs)
+                            .setEndPositionMs(endMs)
+                            .build(),
+                    )
+                    .build()
+                setMediaItem(mediaItem)
+                prepare()
+                setPlaybackParameters(PlaybackParameters(clip.speed))
+                playWhenReady = false
+            }
+        } else null
+    }
+    DisposableEffect(player) {
+        onDispose { player?.release() }
+    }
+    LaunchedEffect(player, seekRevision) {
+        player?.seekTo((seekToSec * clip.speed * 1_000).toLong().coerceAtLeast(0))
+    }
+    LaunchedEffect(player, isScrubbing) {
+        if (isScrubbing) player?.pause()
+        while (isActive) {
+            if (!isScrubbing && player?.isPlaying == true) {
+                onPositionChanged((player.currentPosition / 1_000.0 / clip.speed).coerceAtLeast(0.0))
+            }
+            delay(200)
+        }
+    }
+
+    Card(colors = CardDefaults.cardColors(containerColor = InkElevated), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("CLIP PREVIEW", color = Cyan, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text("${"%.1f".format(clip.trimStart)}–${"%.1f".format(clip.effectiveEnd)} sec", color = TextMid, style = MaterialTheme.typography.labelMedium)
+            }
+            when {
+                !file.exists() -> Box(Modifier.fillMaxWidth().height(220.dp).background(Color.Black), contentAlignment = Alignment.Center) {
+                    Text("Source media is missing", color = TextMid)
+                }
+                clip.kind == MediaKind.IMAGE -> AsyncImage(
+                    model = file,
+                    contentDescription = "Preview of ${file.name}",
+                    modifier = Modifier.fillMaxWidth().height(220.dp).background(Color.Black),
+                )
+                player != null -> AndroidView(
+                    factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = true } },
+                    update = { it.player = player },
+                    modifier = Modifier.fillMaxWidth().height(220.dp).background(Color.Black),
+                )
+                else -> Box(Modifier.fillMaxWidth().height(220.dp).background(Color.Black), contentAlignment = Alignment.Center) {
+                    Text("Preview is not available for this media type", color = TextMid)
+                }
+            }
+        }
+    }
+}
+
+private fun formatBytes(bytes: Long): String {
+    if (bytes < 1_000_000) return "${(bytes / 1_000).coerceAtLeast(0)} KB"
+    return "${"%.1f".format(bytes / 1_000_000.0)} MB"
+}
+
+private fun clipIndexAtTime(clips: List<TimelineClip>, positionSec: Double): Int {
+    if (clips.isEmpty()) return 0
+    var cursor = 0.0
+    clips.forEachIndexed { index, clip ->
+        cursor += clip.effectiveDuration
+        if (positionSec < cursor || index == clips.lastIndex) return index
+    }
+    return clips.lastIndex
+}
+
+@Composable
+private fun EmptyEditorPreview() {
+    Card(colors = CardDefaults.cardColors(containerColor = InkElevated), modifier = Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.fillMaxWidth().height(180.dp).background(Color.Black.copy(alpha = 0.35f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Your video preview will appear here", color = TextMid, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
