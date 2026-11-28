@@ -48,6 +48,9 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
+      - name: Run JVM unit tests
+        run: ./gradlew test --no-daemon
+
       - name: Build debug APK
         id: build
         shell: bash

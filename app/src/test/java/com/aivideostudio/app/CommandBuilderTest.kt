@@ -211,6 +211,23 @@ class CommandBuilderTest {
         assertEquals("/out.mp4", plan.outputPath)
     }
 
+    @Test fun editorPreviewIsCappedForQuickDraftPlayback() {
+        val project = Project(
+            id = "preview-test", name = "Preview test",
+            clips = listOf(TimelineClip("clip", "/in.mp4", MediaKind.VIDEO, durationSec = 4.0)),
+            platformId = "custom_uhd",
+        )
+        val plan = EditorRenderer.build(
+            project,
+            mapOf("/in.mp4" to videoInfo),
+            "/tmp/work", "/preview.mp4", "/fonts", { null }, true,
+            preview = true,
+        )
+        val filters = plan.steps.first().args[plan.steps.first().args.indexOf("-vf") + 1]
+        assertTrue(filters.contains("1280:720"))
+        assertTrue(filters.contains("fps=30"))
+    }
+
     @Test fun editorUsesSelectedPresetFrameRate() {
         val project = Project(
             id = "fps-test", name = "FPS test",

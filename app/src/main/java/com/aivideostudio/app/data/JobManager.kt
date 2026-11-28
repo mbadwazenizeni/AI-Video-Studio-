@@ -113,6 +113,23 @@ object JobManager {
         return job.id
     }
 
+    /** Render a lower-resolution draft of a timeline for in-editor review. */
+    fun enqueueProjectPreview(project: com.aivideostudio.app.core.model.Project): String {
+        val job = MediaJob(
+            id = UUID.randomUUID().toString(),
+            toolId = "project_preview",
+            title = "${project.name} preview",
+            inputPaths = project.clips.map { it.path },
+            params = mapOf("projectId" to project.id),
+            createdAt = System.currentTimeMillis(),
+        )
+        _jobs.value = listOf(job) + _jobs.value
+        persist()
+        runCatching { context.startForegroundService(Intent(context, ProcessingService::class.java)) }
+        queue.trySend(job.id)
+        return job.id
+    }
+
     fun cancel(jobId: String) {
         val job = _jobs.value.firstOrNull { it.id == jobId } ?: return
         if (job.status.isTerminal) return
@@ -150,7 +167,7 @@ object JobManager {
             else media.newExportPath(job.title, ext)
 
             val outputs = when (job.toolId) {
-                "project_export" -> {
+                "project_export", "project_preview" -> {
                     val projectId = job.params["projectId"] ?: error("Missing project")
                     val project = com.aivideostudio.app.AppGraph.projectStore.byId(projectId) ?: error("Project not found")
                     val allPaths = (project.clips.map { it.path } + project.overlays.map { it.path }).distinct()
@@ -159,6 +176,7 @@ object JobManager {
                         project, infoMap, workDir.absolutePath, outputPath,
                         FontManager.fontsDir(context).absolutePath,
                         { asset -> FontManager.fontFile(context, asset) }, gpl,
+                        preview = job.toolId == "project_preview",
                     )
                     runSteps(id, plan.steps, project.clips.sumOf { it.effectiveDuration }, job.toolId, job.params)
                     listOf(plan.outputPath)
@@ -177,7 +195,7 @@ object JobManager {
                 }
             }
 
-            if (autoGallery) {
+            if (autoGallery && job.toolId != "project_preview") {
                 outputs.forEach { runCatching { media.saveToGallery(it) } }
             }
             update(id) {
@@ -200,7 +218,7 @@ object JobManager {
     private fun outputExt(job: MediaJob): String {
         val format = job.params["format"]
         return when {
-            job.toolId == "project_export" -> "mp4"
+            job.toolId == "project_export" || job.toolId == "project_preview" -> "mp4"
             job.toolId == "split_video" -> "mp4"
             job.toolId == "extract_frames" -> "zip"
             format != null && job.toolId in setOf("convert_video", "convert_audio", "extract_audio", "convert_image", "photo_effects", "compress_audio") ->

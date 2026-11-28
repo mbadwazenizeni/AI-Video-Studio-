@@ -23,13 +23,16 @@ object EditorRenderer {
         fontsDir: String,
         fontFileFor: (String?) -> String?,
         gpl: Boolean,
+        preview: Boolean = false,
     ): CommandPlan {
         require(project.clips.isNotEmpty()) { "Add at least one clip to the timeline" }
         val preset = PlatformPreset.byId(project.platformId)
-        val w = preset.defaultW
-        val h = preset.defaultH
+        val previewScale = if (preview) minOf(1.0, 1280.0 / maxOf(preset.defaultW, preset.defaultH)) else 1.0
+        val w = FfmpegUtils.even((preset.defaultW * previewScale).toInt())
+        val h = FfmpegUtils.even((preset.defaultH * previewScale).toInt())
         val fit = runCatching { FitMode.valueOf(project.fitMode) }.getOrDefault(FitMode.FIT_PAD)
-        val fps = preset.fps
+        val fps = if (preview) minOf(30, preset.fps) else preset.fps
+        val quality = if (preview) "balanced" else "high"
         val steps = mutableListOf<CommandStep>()
         val n = project.clips.size
 
@@ -86,7 +89,7 @@ object EditorRenderer {
             } else {
                 args.addAll(listOf("-map", "1:a", "-shortest"))
             }
-            args.addAll(FfmpegUtils.videoEncoder("mp4", "high", gpl))
+            args.addAll(FfmpegUtils.videoEncoder("mp4", quality, gpl))
             args.addAll(FfmpegUtils.audioEncoder("mp4"))
             args.addAll(listOf("-movflags", "+faststart", segPath))
             steps.add(CommandStep("Rendering clip ${i + 1}/$n", args, 0.5f / n))
@@ -165,7 +168,7 @@ object EditorRenderer {
                 filters.add("drawtext=" + parts.joinToString(":"))
             }
             args.addAll(listOf("-vf", filters.joinToString(","), "-c:a", "copy"))
-            args.addAll(FfmpegUtils.videoEncoder("mp4", "high", gpl))
+            args.addAll(FfmpegUtils.videoEncoder("mp4", quality, gpl))
             args.addAll(listOf("-movflags", "+faststart", textedPath))
             steps.add(CommandStep("Burning text overlays", args, 0.12f))
             current = textedPath
@@ -189,7 +192,7 @@ object EditorRenderer {
                 prev = "vx$k"
             }
             args.addAll(listOf("-filter_complex", fc.toString().trimEnd(';'), "-map", "[$prev]", "-map", "0:a?", "-c:a", "copy"))
-            args.addAll(FfmpegUtils.videoEncoder("mp4", "high", gpl))
+            args.addAll(FfmpegUtils.videoEncoder("mp4", quality, gpl))
             args.add("-shortest")
             args.addAll(listOf("-movflags", "+faststart", outputPath))
             steps.add(CommandStep("Compositing overlays", args, 0.12f))
