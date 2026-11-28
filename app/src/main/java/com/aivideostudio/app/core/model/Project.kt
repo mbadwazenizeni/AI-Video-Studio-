@@ -1,0 +1,72 @@
+package com.aivideostudio.app.core.model
+
+import kotlinx.serialization.Serializable
+
+/** Multi-clip timeline project edited in the Editor screen. */
+@Serializable
+data class Project(
+    val id: String,
+    val name: String,
+    val clips: List<TimelineClip> = emptyList(),
+    val audioTracks: List<TimelineAudio> = emptyList(),
+    val texts: List<TimelineText> = emptyList(),
+    val overlays: List<TimelineOverlay> = emptyList(),
+    val platformId: String = "tiktok",
+    val fitMode: String = "FIT_PAD",
+    val createdAt: Long = 0L,
+    val updatedAt: Long = 0L,
+)
+
+@Serializable
+data class TimelineClip(
+    val id: String,
+    val path: String,
+    val kind: MediaKind = MediaKind.VIDEO,
+    val durationSec: Double = 0.0,
+    val trimStart: Double = 0.0,
+    val trimEnd: Double = 0.0,     // 0 = full duration
+    val speed: Float = 1f,
+    val volume: Float = 1f,
+    val fadeIn: Float = 0f,
+    val fadeOut: Float = 0f,
+    val transitionIn: String = "none",
+    val lookId: String = "none",
+) {
+    val effectiveEnd: Double get() = if (trimEnd > 0) trimEnd else durationSec
+    val effectiveDuration: Double get() = ((effectiveEnd - trimStart) / speed).coerceAtLeast(0.0)
+}
+
+@Serializable
+data class TimelineAudio(
+    val id: String,
+    val path: String,
+    val name: String = "",
+    val startSec: Double = 0.0,
+    val durationSec: Double = 0.0,
+    val volume: Float = 1f,
+    val fadeIn: Float = 0f,
+    val fadeOut: Float = 0f,
+)
+
+@Serializable
+data class TimelineText(
+    val id: String,
+    val text: String,
+    val styleId: String = "viral_bold",
+    val startSec: Double = 0.0,
+    val endSec: Double = 0.0,      // 0 = whole timeline
+    val position: String = "bottom",
+    val sizeFactor: Float = 1f,
+)
+
+@Serializable
+data class TimelineOverlay(
+    val id: String,
+    val path: String,
+    val kind: MediaKind = MediaKind.IMAGE,
+    val startSec: Double = 0.0,
+    val endSec: Double = 0.0,
+    val position: String = "br",
+    val scale: Float = 0.3f,
+    val opacity: Float = 1f,
+)

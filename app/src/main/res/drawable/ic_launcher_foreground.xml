@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Rounded play triangle -->
+    <path
+        android:pathData="M40,34 L40,74 C40,76.5 42.8,78 44.9,76.6 L74,56.6 C76,55.3 76,52.7 74,51.4 L44.9,31.4 C42.8,30 40,31.5 40,34 Z"
+        android:fillColor="#8B5CF6" />
+    <!-- AI spark -->
+    <path
+        android:pathData="M72,30 L74.2,35.8 L80,38 L74.2,40.2 L72,46 L69.8,40.2 L64,38 L69.8,35.8 Z"
+        android:fillColor="#22D3EE" />
+    <path
+        android:pathData="M30,62 L31.4,65.6 L35,67 L31.4,68.4 L30,72 L28.6,68.4 L25,67 L28.6,65.6 Z"
+        android:fillColor="#22D3EE" />
+</vector>

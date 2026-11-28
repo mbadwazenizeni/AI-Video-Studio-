@@ -1,0 +1,29 @@
+project_id = "ai-video-studio"
+
+[api]
+enabled = true
+port = 54321
+
+[db]
+port = 54322
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["aivideostudio://auth"]
+jwt_expiry = 3600
+enable_signup = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+
+[functions.ai-jobs]
+verify_jwt = true
+
+[functions.templates]
+verify_jwt = true
+
+[storage]
+enabled = true
+file_size_limit = "200MiB"

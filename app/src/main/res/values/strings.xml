@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">AI Video Studio</string>
+    <string name="processing_channel_name">Media processing</string>
+    <string name="processing_channel_desc">Shows progress while videos and audio are processed on your device.</string>
+    <string name="processing_notification_title">AI Video Studio is working</string>
+</resources>
