@@ -525,6 +525,10 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                 }
                                 LabeledSlider("Speed", clip.speed, 0.25f, 4f, "x") { v -> vm.updateClip(clip.id) { it.copy(speed = v) } }
                                 LabeledSlider("Volume", clip.volume, 0f, 2f, "x") { v -> vm.updateClip(clip.id) { it.copy(volume = v) } }
+                            } else if (clip.kind == MediaKind.IMAGE) {
+                                LabeledSlider("Photo duration", clip.durationSec.toFloat(), 1f, 20f, "s") { value ->
+                                    vm.updateClip(clip.id) { it.copy(durationSec = value.toDouble(), trimStart = 0.0, trimEnd = 0.0) }
+                                }
                             }
                             LabeledSlider("Fade in", clip.fadeIn, 0f, 5f, "s") { v -> vm.updateClip(clip.id) { it.copy(fadeIn = v) } }
                             LabeledSlider("Fade out", clip.fadeOut, 0f, 5f, "s") { v -> vm.updateClip(clip.id) { it.copy(fadeOut = v) } }
