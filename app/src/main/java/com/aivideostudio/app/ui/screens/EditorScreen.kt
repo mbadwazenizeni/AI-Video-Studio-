@@ -72,6 +72,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import com.aivideostudio.app.AppGraph
+import com.aivideostudio.app.core.engine.TextCommands
 import com.aivideostudio.app.core.model.FitMode
 import com.aivideostudio.app.core.model.JobStatus
 import com.aivideostudio.app.core.model.LookPresets
@@ -266,6 +267,37 @@ class EditorViewModel : ViewModel() {
     fun addText(text: String, styleId: String, position: String, start: Double, end: Double) =
         mutate { it.copy(texts = it.texts + TimelineText(UUID.randomUUID().toString(), text, styleId, start, end, position)) }
 
+    fun importCaptions(srt: String) {
+        val cues = runCatching { TextCommands.parseSrt(srt) }
+            .getOrElse {
+                errorMessage = it.message?.take(240) ?: "Could not read the subtitle file."
+                return
+            }
+        if (cues.isEmpty()) {
+            errorMessage = "No valid subtitle cues were found in this SRT file."
+            return
+        }
+        if (cues.size > 500) {
+            errorMessage = "This file contains ${cues.size} cues. Import up to 500 cues per project at a time."
+            return
+        }
+        val captions = cues.map { cue ->
+            TimelineText(
+                id = UUID.randomUUID().toString(),
+                text = cue.text,
+                styleId = "viral_bold",
+                startSec = cue.startSec,
+                endSec = cue.endSec,
+                position = "bottom",
+            )
+        }
+        mutate { it.copy(texts = it.texts + captions) }
+    }
+
+    fun reportError(message: String) {
+        errorMessage = message.take(240)
+    }
+
     fun updateText(id: String, transform: (TimelineText) -> TimelineText) =
         mutate { p -> p.copy(texts = p.texts.map { if (it.id == id) transform(it) else it }) }
 
@@ -349,6 +381,19 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     }
     val overlayPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.addOverlay(uri)
+    }
+    val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            val contents = runCatching {
+                val text = context.contentResolver.openInputStream(uri)
+                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("Could not open the selected subtitle file.")
+                require(text.length <= 2_000_000) { "Subtitle file is too large to import." }
+                text
+            }
+            contents.onSuccess(vm::importCaptions)
+                .onFailure { vm.reportError(it.message ?: "Could not read the subtitle file.") }
+        }
     }
 
     var showTextDialog by remember { mutableStateOf(false) }
@@ -650,6 +695,14 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Add text overlay")
+            }
+            OutlinedButton(
+                onClick = { subtitlePicker.launch(arrayOf("application/x-subrip", "text/plain")) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Import SRT captions")
             }
             project.texts.forEach { text ->
                 Card(colors = CardDefaults.cardColors(containerColor = InkElevated), modifier = Modifier.fillMaxWidth()) {
