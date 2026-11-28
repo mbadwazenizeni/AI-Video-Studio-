@@ -33,7 +33,7 @@ fun MediaThumbnail(path: String, kind: MediaKind, modifier: Modifier = Modifier)
             modifier = modifier.background(Color(0xFF12121C)),
         )
         kind == MediaKind.VIDEO -> {
-            val bitmap by produceState<Bitmap?>(initialValue = null, path) {
+            val bitmap by produceState<Bitmap?>(null, path) {
                 value = withContext(Dispatchers.IO) {
                     if (!File(path).exists()) return@withContext null
                     val retriever = MediaMetadataRetriever()

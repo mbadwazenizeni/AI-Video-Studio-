@@ -40,6 +40,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -89,6 +90,7 @@ import com.aivideostudio.app.engine.MediaProbe
 import com.aivideostudio.app.ui.components.MediaThumbnail
 import com.aivideostudio.app.ui.components.ParamField
 import com.aivideostudio.app.ui.components.SectionHeader
+import com.aivideostudio.app.ui.components.TimelineTracks
 import com.aivideostudio.app.ui.navigation.Routes
 import com.aivideostudio.app.ui.theme.Cyan
 import com.aivideostudio.app.ui.theme.Danger
@@ -399,6 +401,11 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         },
                     )
                 }
+                TimelineTracks(project, selectedIndex) { index ->
+                    selectedClipIndex = index
+                    timelinePosition = project.clips.take(index).sumOf { it.effectiveDuration }.toFloat()
+                    seekRevision++
+                }
             }
 
             // ── Clips ──
@@ -430,11 +437,23 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         }
                         if (index == selectedIndex) {
                             if (clip.kind == MediaKind.VIDEO && clip.durationSec > 0) {
-                                LabeledSlider("Trim start", clip.trimStart.toFloat(), 0f, clip.durationSec.toFloat(), "s") { v -> vm.updateClip(clip.id) { it.copy(trimStart = v.toDouble().coerceAtMost(it.effectiveEnd - 0.1)) } }
-                                LabeledSlider("Trim end (0 = full)", clip.trimEnd.toFloat(), 0f, clip.durationSec.toFloat(), "s") { v ->
-                                    vm.updateClip(clip.id) { current ->
-                                        current.copy(trimEnd = if (v <= 0f) 0.0 else v.toDouble().coerceAtLeast(current.trimStart + 0.1))
-                                    }
+                                Text("Trim · drag either handle", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                                val duration = clip.durationSec.toFloat()
+                                val minimumGap = minOf(0.1f, duration)
+                                RangeSlider(
+                                    value = clip.trimStart.toFloat().coerceIn(0f, duration)..clip.effectiveEnd.toFloat().coerceIn(0f, duration),
+                                    valueRange = 0f..duration,
+                                    onValueChange = { range ->
+                                        val start = range.start.coerceIn(0f, (duration - minimumGap).coerceAtLeast(0f))
+                                        val end = range.end.coerceIn((start + minimumGap).coerceAtMost(duration), duration)
+                                        vm.updateClip(clip.id) { current ->
+                                            current.copy(trimStart = start.toDouble(), trimEnd = if (end >= duration - 0.05f) 0.0 else end.toDouble())
+                                        }
+                                    },
+                                )
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("In ${"%.1f".format(clip.trimStart)}s", color = Cyan, style = MaterialTheme.typography.labelMedium)
+                                    Text("Out ${"%.1f".format(clip.effectiveEnd)}s", color = Cyan, style = MaterialTheme.typography.labelMedium)
                                 }
                                 LabeledSlider("Speed", clip.speed, 0.25f, 4f, "x") { v -> vm.updateClip(clip.id) { it.copy(speed = v) } }
                                 LabeledSlider("Volume", clip.volume, 0f, 2f, "x") { v -> vm.updateClip(clip.id) { it.copy(volume = v) } }
