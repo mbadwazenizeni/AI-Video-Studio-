@@ -1,8 +1,14 @@
 # Supabase backend
 
+> **⚠️ Deploy to a dedicated, empty Supabase project.** The project currently wired
+> into the app (`lxhkkseiqfajcildpgmu`) is a shared production database for another
+> application. The schema here no longer touches `profiles` or auth triggers, so it
+> is safe on shared projects, but a clean deployment deserves its own project.
+
 Deployed to project `lxhkkseiqfajcildpgmu` (eu-west-1):
 
-- **Migration** `ai_video_studio_init` — `profiles`, `projects`, `ai_jobs`, `templates`, `usage_events`; RLS on every table; `media-uploads` + `ai-outputs` private buckets with per-user folder policies; 10 seeded viral templates; auto profile + updated_at triggers.
+- **Migration** `ai_video_studio_init` — `projects`, `ai_jobs`, `templates`, `usage_events`; RLS on every table; `media-uploads` + `ai-outputs` private buckets with per-user folder policies; 10 seeded viral templates; `updated_at` triggers. (No `profiles` table or auth trigger — the app uses `auth.users` directly.)
+- **Corrective migration** `restore_shared_auth_trigger` — restored the shared project's original `handle_new_user` provisioning trigger after an early migration replaced it.
 - **Edge Function `ai-jobs`** (verify_jwt) — create / poll / cancel for all 14 AI services; Replicate + optional OpenAI; two-stage lip-sync and voiceover pipelines; outputs persisted to `ai-outputs` with 7-day signed URLs.
 - **Edge Function `templates`** (verify_jwt) — AI trend refresh into the templates catalog.
 
@@ -15,6 +21,10 @@ supabase secrets set OPENAI_API_KEY=sk-xxx
 ```
 
 Or: Supabase Dashboard → Edge Functions → Secrets.
+
+**Both provider accounts need active credit.** A live smoke test verified the keys
+authenticate but returned OpenAI "no credits remaining" and Replicate 402
+"Insufficient credit". Add billing credit before generating media.
 
 ## Redeploy from source
 
