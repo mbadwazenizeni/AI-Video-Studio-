@@ -34,11 +34,13 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android platform 36
-        run: sdkmanager "platforms;android-36" "platform-tools"
+      - name: Set up Android SDK packages
+        run: |
+          # ubuntu-latest ships the Android SDK; use its sdkmanager directly.
+          SDKMANAGER="$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-36" "platform-tools"
+          # AGP auto-downloads the exact build-tools it needs (licenses accepted above).
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
