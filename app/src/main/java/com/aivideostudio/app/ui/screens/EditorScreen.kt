@@ -332,6 +332,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     }
 
     var showTextDialog by remember { mutableStateOf(false) }
+    var editingTextId by remember { mutableStateOf<String?>(null) }
     var selectedClipIndex by remember(project.id) { mutableStateOf(0) }
     var timelinePosition by remember(project.id) { mutableStateOf(0f) }
     var timelineZoom by remember(project.id) { mutableStateOf(48f) }
@@ -581,6 +582,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                 Text(text.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                                 Text("${TextStyles.byId(text.styleId).label} · ${text.position}", color = TextMid, style = MaterialTheme.typography.labelMedium)
                             }
+                            TextButton(onClick = { editingTextId = text.id }) { Text("Edit") }
                             IconButton(onClick = { vm.removeText(text.id) }) { Icon(Icons.Outlined.Delete, contentDescription = "Remove", tint = Danger, modifier = Modifier.size(17.dp)) }
                         }
                         ParamField(
@@ -774,6 +776,31 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
             },
             dismissButton = { TextButton(onClick = { showTextDialog = false }) { Text("Cancel") } },
         )
+    }
+
+    editingTextId?.let { textId ->
+        project.texts.firstOrNull { it.id == textId }?.let { textToEdit ->
+            var draftText by remember(textId) { mutableStateOf(textToEdit.text) }
+            AlertDialog(
+                onDismissRequest = { editingTextId = null },
+                title = { Text("Edit text overlay") },
+                text = {
+                    OutlinedTextField(
+                        value = draftText,
+                        onValueChange = { draftText = it },
+                        label = { Text("Text") },
+                        minLines = 2,
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        vm.updateText(textId) { it.copy(text = draftText) }
+                        editingTextId = null
+                    }) { Text("Save") }
+                },
+                dismissButton = { TextButton(onClick = { editingTextId = null }) { Text("Cancel") } },
+            )
+        }
     }
 }
 
