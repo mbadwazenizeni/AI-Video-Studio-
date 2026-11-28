@@ -6,7 +6,9 @@
 // Secrets (Supabase Dashboard → Edge Functions → Secrets):
 //   GROQ_API_KEY          (optional — free-tier text tasks; tried first)
 //   GEMINI_API_KEY        (optional — free-tier text fallback)
-//   REPLICATE_API_TOKEN   (required for image/video/audio generation)
+//   LUMA_API_KEY          (optional — Luma Agents API: video + image generation;
+//                          preferred over Replicate for video/image when present)
+//   REPLICATE_API_TOKEN   (image/video/audio generation fallback; audio/lipsync/TTS)
 //   OPENAI_API_KEY        (optional — text fallback)
 //   *_MODEL               (optional overrides, see MODELS below)
 // SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY are injected automatically.
@@ -75,6 +77,68 @@ async function cancelPrediction(id: string): Promise<void> {
     method: "POST",
     headers: { Authorization: `Bearer ${replicateToken()}` },
   });
+}
+
+// ── Luma Agents API (video + image) ──────────────────────────────────────────
+// Keys with the `luma-api-` prefix belong to the Agents API (ray-3.2 video,
+// uni-1 / uni-1-max images) at https://agents.lumalabs.ai/v1 — NOT the older
+// Dream Machine host. Pay-as-you-go: a submit with no balance is rejected (402)
+// and nothing is charged. Async submit → poll → presigned output URL.
+
+const LUMA_BASE = "https://agents.lumalabs.ai/v1";
+
+function lumaKey(): string | undefined {
+  return Deno.env.get("LUMA_API_KEY") || undefined;
+}
+
+/** Map the app's platform preset to a Luma-safe aspect ratio. */
+function platformAspect(platform: string | undefined): string {
+  switch (platform) {
+    case "tiktok": case "youtube_shorts": case "instagram_reels": case "instagram_stories":
+    case "facebook_reels": case "snapchat": case "whatsapp_status":
+    case "instagram_portrait": case "pinterest":
+      return "9:16";
+    case "instagram_feed": case "x_square":
+      return "1:1";
+    default:
+      return "16:9";
+  }
+}
+
+/** Submit a Luma generation; returns the generation id. */
+async function lumaCreate(body: Record<string, unknown>): Promise<string> {
+  const res = await fetch(`${LUMA_BASE}/generations`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${lumaKey()}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30000),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const detail = typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail ?? data);
+    if (res.status === 402 || /insufficient balance/i.test(detail)) {
+      throw new Error("Luma account has no credits. Add funds at platform.lumalabs.ai to enable video/image generation.");
+    }
+    throw new Error(`Luma: ${detail}`);
+  }
+  return data.id;
+}
+
+/** Poll a Luma generation until completed/failed. */
+async function lumaGet(id: string): Promise<{ state: string; url?: string; error?: string }> {
+  const res = await fetch(`${LUMA_BASE}/generations/${id}`, {
+    headers: { Authorization: `Bearer ${lumaKey()}` },
+    signal: AbortSignal.timeout(30000),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    const detail = typeof data.detail === "string" ? data.detail : res.statusText;
+    throw new Error(`Luma poll: ${detail}`);
+  }
+  const state = String(data.state ?? "");
+  if (state === "completed") return { state, url: data.output?.[0]?.url };
+  if (state === "failed") return { state, error: data.failure_reason ?? data.failure_code ?? "generation failed" };
+  return { state };
 }
 
 /** OpenAI-compatible chat completion — used for both Groq and OpenAI. */
@@ -314,7 +378,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const { data: job, error } = await userClient.from("ai_jobs").select("*").eq("id", body.job_id).single();
       if (error || !job) return json({ error: "Job not found" }, 404);
       if (action === "cancel") {
-        if (job.provider_job_id) await cancelPrediction(job.provider_job_id).catch(() => {});
+        if (job.provider_job_id && !String(job.provider ?? "").startsWith("luma:")) await cancelPrediction(job.provider_job_id).catch(() => {});
         await admin.from("ai_jobs").update({ status: "cancelled" }).eq("id", job.id);
         const { data: fresh } = await admin.from("ai_jobs").select("*").eq("id", job.id).single();
         return json(fresh);
@@ -358,6 +422,24 @@ async function dispatch(admin: any, job: any, uid: string): Promise<void> {
     const pred = await createPrediction(model, input);
     await set({ status: "processing", provider: model, provider_job_id: pred.id, ...extra });
   };
+  const luma = lumaKey();
+  const startLumaVideo = async (promptText: string, extra: Record<string, unknown> = {}, startFrame?: string) => {
+    const video: Record<string, unknown> = { resolution: "720p", duration: "5s" };
+    if (startFrame) video.start_frame = { url: startFrame };
+    const id = await lumaCreate({ model: "ray-3.2", type: "video", prompt: promptText, aspect_ratio: platformAspect(params.platform), video });
+    await set({ status: "processing", provider: "luma:ray-3.2", provider_job_id: id, ...extra });
+  };
+  const startLumaImage = async (promptText: string, extra: Record<string, unknown> = {}, sourceUrl?: string) => {
+    const body: Record<string, unknown> = sourceUrl
+      ? { model: "uni-1", type: "image_edit", prompt: promptText, source: { url: sourceUrl } }
+      : { model: "uni-1", type: "image", prompt: promptText, aspect_ratio: params.ratio && params.ratio !== "match_input_image" ? params.ratio : "1:1" };
+    const id = await lumaCreate(body);
+    await set({ status: "processing", provider: "luma:uni-1", provider_job_id: id, ...extra });
+  };
+  const startLumaVideoEdit = async (promptText: string, sourceUrl: string, extra: Record<string, unknown> = {}) => {
+    const id = await lumaCreate({ model: "ray-3.2", type: "video_edit", prompt: promptText, source: { url: sourceUrl }, video: { resolution: "720p", edit: { auto_controls: true } } });
+    await set({ status: "processing", provider: "luma:ray-3.2", provider_job_id: id, ...extra });
+  };
 
   switch (job.service) {
     case "prompt_to_video": {
@@ -368,13 +450,22 @@ async function dispatch(admin: any, job: any, uid: string): Promise<void> {
           prompt,
         );
       }
-      await start(MODELS.textVideo, { prompt: finalPrompt, prompt_optimizer: true }, { params: { ...params, enhanced_prompt: finalPrompt } });
+      if (luma) {
+        await startLumaVideo(finalPrompt, { params: { ...params, enhanced_prompt: finalPrompt } });
+      } else {
+        await start(MODELS.textVideo, { prompt: finalPrompt, prompt_optimizer: true }, { params: { ...params, enhanced_prompt: finalPrompt } });
+      }
       return;
     }
     case "image_audio_to_video": {
       if (!inputs[0]) throw new Error("Upload a picture first");
       const image = await signedInput(admin, inputs[0]);
-      await start(MODELS.imageVideo, { image, prompt: prompt || "cinematic motion, natural camera movement, high quality" });
+      const motion = prompt || "cinematic motion, natural camera movement, high quality";
+      if (luma) {
+        await startLumaVideo(motion, {}, image);
+      } else {
+        await start(MODELS.imageVideo, { image, prompt: motion });
+      }
       return;
     }
     case "text_to_video": {
@@ -382,8 +473,12 @@ async function dispatch(admin: any, job: any, uid: string): Promise<void> {
         "Convert this script into ONE continuous cinematic video-generation prompt (max 120 words) that captures the whole story visually. Output only the prompt.",
         prompt,
       );
-      await start(MODELS.textVideo, { prompt: cinematic, prompt_optimizer: true },
-        { params: { ...params, _stage: "video", _script: prompt, enhanced_prompt: cinematic } });
+      const extra = { params: { ...params, _stage: "video", _script: prompt, enhanced_prompt: cinematic } };
+      if (luma) {
+        await startLumaVideo(cinematic, extra);
+      } else {
+        await start(MODELS.textVideo, { prompt: cinematic, prompt_optimizer: true }, extra);
+      }
       return;
     }
     case "audio_to_video": {
@@ -391,7 +486,11 @@ async function dispatch(admin: any, job: any, uid: string): Promise<void> {
         "You design music videos. From the user's description, write ONE vivid video-generation prompt (max 110 words) for visuals that match the track's energy. Output only the prompt.",
         prompt || "abstract, rhythmic visuals synced to music",
       );
-      await start(MODELS.textVideo, { prompt: visual, prompt_optimizer: true }, { params: { ...params, enhanced_prompt: visual } });
+      if (luma) {
+        await startLumaVideo(visual, { params: { ...params, enhanced_prompt: visual } });
+      } else {
+        await start(MODELS.textVideo, { prompt: visual, prompt_optimizer: true }, { params: { ...params, enhanced_prompt: visual } });
+      }
       return;
     }
     case "lip_sync": {
@@ -411,24 +510,42 @@ async function dispatch(admin: any, job: any, uid: string): Promise<void> {
     case "video_effects": {
       if (!inputs[0]) throw new Error("Upload a video first");
       const video = await signedInput(admin, inputs[0]);
-      await start(MODELS.videoEdit, { prompt, video });
+      if (luma) {
+        await startLumaVideoEdit(prompt, video);
+      } else {
+        await start(MODELS.videoEdit, { prompt, video });
+      }
       return;
     }
     case "outfit_change": {
       if (!inputs[0]) throw new Error("Upload a video or photo first");
       if (params.target === "photo" || /\.(jpg|jpeg|png|webp|heic)$/i.test(inputs[0])) {
         const image = await signedInput(admin, inputs[0]);
-        await start(MODELS.imageEdit, { prompt: `${prompt}. Keep the face, pose and background identical.`, input_image: image, aspect_ratio: "match_input_image" });
+        const editPrompt = `${prompt}. Keep the face, pose and background identical.`;
+        if (luma) {
+          await startLumaImage(editPrompt, {}, image);
+        } else {
+          await start(MODELS.imageEdit, { prompt: editPrompt, input_image: image, aspect_ratio: "match_input_image" });
+        }
       } else {
         const video = await signedInput(admin, inputs[0]);
-        await start(MODELS.videoEdit, { prompt: `Change the person's outfit: ${prompt}. Keep face, body and scene unchanged.`, video });
+        const editPrompt = `Change the person's outfit: ${prompt}. Keep face, body and scene unchanged.`;
+        if (luma) {
+          await startLumaVideoEdit(editPrompt, video);
+        } else {
+          await start(MODELS.videoEdit, { prompt: editPrompt, video });
+        }
       }
       return;
     }
     case "screenshot_studio": {
       if (!inputs[0]) throw new Error("Upload a screenshot first");
       const image = await signedInput(admin, inputs[0]);
-      await start(MODELS.imageEdit, { prompt, input_image: image, aspect_ratio: params.ratio ?? "match_input_image" });
+      if (luma) {
+        await startLumaImage(prompt, {}, image);
+      } else {
+        await start(MODELS.imageEdit, { prompt, input_image: image, aspect_ratio: params.ratio ?? "match_input_image" });
+      }
       return;
     }
     case "audio_master": {
@@ -458,8 +575,12 @@ async function dispatch(admin: any, job: any, uid: string): Promise<void> {
           "Write a short album-cover image prompt (max 40 words) for this song: mood, palette, composition, no text. Output only the prompt.",
           lyrics.slice(0, 800),
         );
-        await start(MODELS.image, { prompt: coverPrompt, aspect_ratio: "1:1", output_format: "webp", num_outputs: 1 },
-          { text_output: lyrics });
+        if (luma) {
+          await startLumaImage(coverPrompt, { text_output: lyrics });
+        } else {
+          await start(MODELS.image, { prompt: coverPrompt, aspect_ratio: "1:1", output_format: "webp", num_outputs: 1 },
+            { text_output: lyrics });
+        }
       } else {
         await set({ status: "succeeded", provider: "text", text_output: lyrics });
       }
@@ -524,20 +645,36 @@ async function dispatch(admin: any, job: any, uid: string): Promise<void> {
 async function advance(admin: any, job: any, uid: string): Promise<void> {
   const params: Record<string, string> = job.params ?? {};
   const set = async (patch: Record<string, unknown>) => { await admin.from("ai_jobs").update(patch).eq("id", job.id); };
-  const pred = await getPrediction(job.provider_job_id);
-  const status = String(pred.status);
 
-  if (status === "failed" || status === "canceled") {
-    await set({ status: "failed", error: String(pred.error ?? `Provider ${status}`) });
-    return;
+  // Resolve the provider output URL, branching on the provider prefix.
+  let first: string | undefined;
+  let outputs: string[];
+  if (String(job.provider ?? "").startsWith("luma:")) {
+    const g = await lumaGet(job.provider_job_id);
+    if (g.state === "failed") {
+      await set({ status: "failed", error: `Luma: ${g.error ?? "generation failed"}` });
+      return;
+    }
+    if (g.state !== "completed") {
+      await set({ status: "processing" });
+      return;
+    }
+    first = g.url;
+    outputs = first ? [first] : [];
+  } else {
+    const pred = await getPrediction(job.provider_job_id);
+    const status = String(pred.status);
+    if (status === "failed" || status === "canceled") {
+      await set({ status: "failed", error: String(pred.error ?? `Provider ${status}`) });
+      return;
+    }
+    if (status !== "succeeded") {
+      await set({ status: "processing" });
+      return;
+    }
+    outputs = flattenOutput(pred.output);
+    first = outputs[0];
   }
-  if (status !== "succeeded") {
-    await set({ status: "processing" });
-    return;
-  }
-
-  const outputs = flattenOutput(pred.output);
-  const first = outputs[0];
   if (!first) {
     await set({ status: "failed", error: "Provider returned no output" });
     return;
@@ -552,8 +689,14 @@ async function advance(admin: any, job: any, uid: string): Promise<void> {
   }
   if (job.service === "text_to_video" && params._stage === "video" && params.voiceover === "true") {
     const script = (params._script ?? job.prompt ?? "").slice(0, 4500);
-    const next = await createPrediction(MODELS.tts, { text: script, voice_id: "Friendly_Person" });
-    await set({ provider: MODELS.tts, provider_job_id: next.id, params: { ...params, _stage: "voiceover", _video_url: first } });
+    try {
+      const next = await createPrediction(MODELS.tts, { text: script, voice_id: "Friendly_Person" });
+      await set({ provider: MODELS.tts, provider_job_id: next.id, params: { ...params, _stage: "voiceover", _video_url: first } });
+    } catch {
+      // Voiceover provider unavailable — deliver the finished video without narration.
+      const videoUrl = await persist(admin, uid, job.id, first, "mp4");
+      await set({ status: "succeeded", output_url: videoUrl, output_urls: [videoUrl] });
+    }
     return;
   }
   if (job.service === "text_to_video" && params._stage === "voiceover") {
