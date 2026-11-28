@@ -334,6 +334,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     var showTextDialog by remember { mutableStateOf(false) }
     var selectedClipIndex by remember(project.id) { mutableStateOf(0) }
     var timelinePosition by remember(project.id) { mutableStateOf(0f) }
+    var timelineZoom by remember(project.id) { mutableStateOf(48f) }
     var seekRevision by remember(project.id) { mutableStateOf(0) }
     var isScrubbing by remember(project.id) { mutableStateOf(false) }
     val totalDuration = project.clips.sumOf { it.effectiveDuration }
@@ -436,9 +437,21 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         },
                     )
                 }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Zoom", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = timelineZoom,
+                        onValueChange = { timelineZoom = it },
+                        valueRange = 24f..120f,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("${timelineZoom.toInt()} px/s", color = Cyan, style = MaterialTheme.typography.labelSmall)
+                    TextButton(onClick = { timelineZoom = 48f }) { Text("Reset") }
+                }
                 TimelineTracks(
                     project = project,
                     selectedClipIndex = selectedIndex,
+                    pixelsPerSecond = timelineZoom,
                     onSelectClip = { index ->
                         selectedClipIndex = index
                         timelinePosition = project.clips.take(index).sumOf { it.effectiveDuration }.toFloat()
