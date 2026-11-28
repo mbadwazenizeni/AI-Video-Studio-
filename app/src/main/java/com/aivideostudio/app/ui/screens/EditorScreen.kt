@@ -246,6 +246,9 @@ class EditorViewModel : ViewModel() {
     fun addText(text: String, styleId: String, position: String, start: Double, end: Double) =
         mutate { it.copy(texts = it.texts + TimelineText(UUID.randomUUID().toString(), text, styleId, start, end, position)) }
 
+    fun updateText(id: String, transform: (TimelineText) -> TimelineText) =
+        mutate { p -> p.copy(texts = p.texts.map { if (it.id == id) transform(it) else it }) }
+
     fun removeText(id: String) = mutate { p -> p.copy(texts = p.texts.filterNot { it.id == id }) }
 
     fun addOverlay(uri: Uri) {
@@ -449,6 +452,13 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         timelinePosition = reordered.take(selectedClipIndex).sumOf { it.effectiveDuration }.toFloat()
                         seekRevision++
                     },
+                    onMoveAudio = { id, start -> vm.updateAudio(id) { it.copy(startSec = start) } },
+                    onMoveText = { id, start, end -> vm.updateText(id) { it.copy(startSec = start, endSec = end) } },
+                    onMoveOverlay = { id, start, end -> vm.updateOverlay(id) { it.copy(startSec = start, endSec = end) } },
+                )
+                Text(
+                    "Drag audio, text, and overlay blocks along their lanes to reposition them.",
+                    color = TextMid, style = MaterialTheme.typography.labelMedium,
                 )
             }
 
