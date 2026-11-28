@@ -6,8 +6,10 @@ import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.functions.Functions
 import io.github.jan.supabase.postgrest.Postgrest
+import io.github.jan.supabase.serializer.KotlinXSerializer
 import io.github.jan.supabase.storage.Storage
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.serialization.json.Json
 
 /** Lazily builds (and rebuilds on config change) the Supabase client. */
 object SupabaseProvider {
@@ -30,7 +32,19 @@ object SupabaseProvider {
                     install(Auth)
                     install(Postgrest)
                     install(Storage)
-                    install(Functions)
+                    install(Functions) {
+                        // kotlinx.serialization omits default-valued fields by default,
+                        // which would drop `action` ("create"/"poll"/"cancel") from every
+                        // request body. Force defaults to be encoded so the backend routes
+                        // each call correctly.
+                        serializer = KotlinXSerializer(
+                            Json {
+                                encodeDefaults = true
+                                ignoreUnknownKeys = true
+                                explicitNulls = false
+                            },
+                        )
+                    }
                 }
             }
             return client!!

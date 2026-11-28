@@ -1,5 +1,6 @@
 package com.aivideostudio.app.ui.components
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -94,8 +96,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,6 +109,7 @@ import com.aivideostudio.app.core.model.MediaJob
 import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.ui.theme.Cyan
 import com.aivideostudio.app.ui.theme.Danger
+import com.aivideostudio.app.ui.theme.Ink
 import com.aivideostudio.app.ui.theme.InkElevated
 import com.aivideostudio.app.ui.theme.Success
 import com.aivideostudio.app.ui.theme.TextMid
@@ -184,21 +190,46 @@ fun SectionHeader(title: String, actionLabel: String? = null, onAction: (() -> U
 }
 
 @Composable
-fun ToolCard(icon: String, title: String, subtitle: String, modifier: Modifier = Modifier, accent: Color = Violet, onClick: () -> Unit) {
+fun ToolCard(icon: String, title: String, subtitle: String, modifier: Modifier = Modifier, accent: Color = Violet, imageRes: Int? = null, onClick: () -> Unit) {
     Card(
         modifier = modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
-        Column(Modifier.padding(14.dp)) {
-            Box(
-                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) { Icon(toolIcon(icon), contentDescription = null, tint = accent, modifier = Modifier.size(21.dp)) }
-            Spacer(Modifier.height(10.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(3.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = TextMid, maxLines = 2, overflow = TextOverflow.Ellipsis, minLines = 2)
+        if (imageRes != null) {
+            Box(Modifier.fillMaxWidth().height(92.dp)) {
+                Image(
+                    painter = painterResource(imageRes),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    Modifier.fillMaxSize().background(
+                        Brush.verticalGradient(0.45f to Color.Transparent, 1f to MaterialTheme.colorScheme.surfaceVariant)
+                    )
+                )
+                Box(
+                    Modifier.align(Alignment.BottomStart).padding(10.dp).size(30.dp).clip(RoundedCornerShape(9.dp)).background(Ink.copy(alpha = 0.72f)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(toolIcon(icon), contentDescription = null, tint = accent, modifier = Modifier.size(17.dp)) }
+            }
+            Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 14.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(3.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = TextMid, maxLines = 2, overflow = TextOverflow.Ellipsis, minLines = 2)
+            }
+        } else {
+            Column(Modifier.padding(14.dp)) {
+                Box(
+                    Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.16f)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(toolIcon(icon), contentDescription = null, tint = accent, modifier = Modifier.size(21.dp)) }
+                Spacer(Modifier.height(10.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(3.dp))
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = TextMid, maxLines = 2, overflow = TextOverflow.Ellipsis, minLines = 2)
+            }
         }
     }
 }

@@ -28,3 +28,6 @@ supabase/.branches/
 .env.*
 *.keystore
 !debug.keystore
+
+# Generated card artwork sources (WebP versions live in res/drawable-nodpi)
+assets_gen/

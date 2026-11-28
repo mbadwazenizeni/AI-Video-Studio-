@@ -1,5 +1,6 @@
 package com.aivideostudio.app.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,18 +31,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.aivideostudio.app.AppGraph
+import com.aivideostudio.app.R
 import com.aivideostudio.app.core.model.AiCatalog
 import com.aivideostudio.app.data.AppSettings
 import com.aivideostudio.app.data.remote.AuthState
 import com.aivideostudio.app.ui.components.ToolCard
+import com.aivideostudio.app.ui.components.aiArt
 import com.aivideostudio.app.ui.navigation.Routes
-import com.aivideostudio.app.ui.theme.AiBrush
+import com.aivideostudio.app.ui.theme.Ink
 import com.aivideostudio.app.ui.theme.Cyan
 import com.aivideostudio.app.ui.theme.Pink
 import com.aivideostudio.app.ui.theme.TextMid
@@ -56,7 +62,18 @@ fun AiStudioScreen(navController: NavHostController) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(24.dp)).background(AiBrush)) {
+        Box(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(24.dp))) {
+            Image(
+                painter = painterResource(R.drawable.art_hero_ai),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.matchParentSize(),
+            )
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.horizontalGradient(listOf(Ink.copy(alpha = 0.92f), Ink.copy(alpha = 0.35f)))
+                )
+            )
             Column(Modifier.padding(20.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = Cyan, modifier = Modifier.size(20.dp))
@@ -116,6 +133,7 @@ fun AiStudioScreen(navController: NavHostController) {
                 ToolCard(
                     icon = service.icon, title = service.title, subtitle = service.tagline,
                     accent = if (service.textResult) Pink else Cyan,
+                    imageRes = aiArt(service.id),
                 ) { navController.navigate(Routes.aiService(service.id)) }
             }
         }
