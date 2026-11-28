@@ -14,6 +14,7 @@ import com.aivideostudio.app.core.model.MediaJob
 import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.TextStyles
+import com.aivideostudio.app.core.model.TimelineTiming
 import com.aivideostudio.app.core.model.ToolCatalog
 import com.aivideostudio.app.engine.CaptionEngine
 import com.aivideostudio.app.engine.FFmpegRunner
@@ -178,7 +179,7 @@ object JobManager {
                         { asset -> FontManager.fontFile(context, asset) }, gpl,
                         preview = job.toolId == "project_preview",
                     )
-                    runSteps(id, plan.steps, project.clips.sumOf { it.effectiveDuration }, job.toolId, job.params)
+                    runSteps(id, plan.steps, TimelineTiming.duration(project.clips), job.toolId, job.params)
                     listOf(plan.outputPath)
                 }
                 "auto_captions" -> runAutoCaptions(job, infos.first(), workDir, outputPath, gpl)

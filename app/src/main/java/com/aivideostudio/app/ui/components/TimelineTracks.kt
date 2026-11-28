@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.aivideostudio.app.core.model.Project
+import com.aivideostudio.app.core.model.TimelineTiming
 import com.aivideostudio.app.ui.theme.Cyan
 import com.aivideostudio.app.ui.theme.InkElevated
 import com.aivideostudio.app.ui.theme.Pink
@@ -64,7 +65,7 @@ fun TimelineTracks(
     onMoveText: (String, Double, Double) -> Unit,
     onMoveOverlay: (String, Double, Double) -> Unit,
 ) {
-    val duration = project.clips.sumOf { it.effectiveDuration }.coerceAtLeast(1.0)
+    val duration = TimelineTiming.duration(project.clips).coerceAtLeast(1.0)
     val timelineWidth = (duration.toFloat() * pixelsPerSecond).dp
     val density = LocalDensity.current
     val rulerStep = when {
@@ -102,13 +103,14 @@ fun TimelineTracks(
         }
 
         TrackRow("VIDEO", timelineWidth, playheadSec, pixelsPerSecond) {
-            Row(Modifier.fillMaxHeight()) {
+            Box(Modifier.fillMaxSize()) {
                 project.clips.forEachIndexed { index, clip ->
                     val width = (clip.effectiveDuration.toFloat() * pixelsPerSecond).dp
-                    val clipStart = project.clips.take(index).sumOf { it.effectiveDuration }
+                    val clipStart = TimelineTiming.clipStart(project.clips, index)
                     var dragOffsetPx by remember(clip.id) { mutableFloatStateOf(0f) }
                     Box(
-                        Modifier.offset { IntOffset(dragOffsetPx.roundToInt(), 0) }
+                        Modifier.offset(x = (clipStart.toFloat() * pixelsPerSecond).dp)
+                            .offset { IntOffset(dragOffsetPx.roundToInt(), 0) }
                             .width(width).fillMaxHeight().zIndex(if (dragOffsetPx != 0f) 1f else 0f)
                             .padding(end = 3.dp).clip(RoundedCornerShape(7.dp))
                             .background(if (index == selectedClipIndex) Violet.copy(alpha = 0.92f) else Violet.copy(alpha = 0.48f))
@@ -212,15 +214,8 @@ fun TimelineTracks(
     }
 }
 
-private fun clipIndexAtTime(clips: List<com.aivideostudio.app.core.model.TimelineClip>, timeSec: Double): Int {
-    if (clips.isEmpty()) return 0
-    var cursor = 0.0
-    clips.forEachIndexed { index, clip ->
-        cursor += clip.effectiveDuration
-        if (timeSec < cursor || index == clips.lastIndex) return index
-    }
-    return clips.lastIndex
-}
+private fun clipIndexAtTime(clips: List<com.aivideostudio.app.core.model.TimelineClip>, timeSec: Double): Int =
+    TimelineTiming.clipIndexAtTime(clips, timeSec)
 
 @Composable
 private fun TrackRow(

@@ -7,6 +7,7 @@ import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.Project
 import com.aivideostudio.app.core.model.TextStyles
+import com.aivideostudio.app.core.model.TimelineTiming
 
 /**
  * Compiles a timeline [Project] into a sequential FFmpeg render plan:
@@ -96,7 +97,7 @@ object EditorRenderer {
         }
 
         // 2 ── Join segments.
-        val totalDur = segmentInfos.sumOf { it.durationSec }
+        val totalDur = TimelineTiming.duration(project.clips)
         val joinedPath = "$workDir/joined.mp4"
         val transitions = project.clips.drop(1).map { it.transitionIn }
         val transitionLengths = project.clips.drop(1).map { it.transitionDurationSec }
