@@ -402,9 +402,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
     if (!user) return json({ error: "Unauthorized — sign in in the app first." }, 401);
 
     const body = await req.json();
-    const action = body.action ?? "create";
+    // Older app builds omit `action` (kotlinx.serialization drops default values),
+    // so infer it: a job_id means poll, otherwise create. New builds send it explicitly.
+    const action = body.action ?? (body.job_id ? "poll" : "create");
 
     if (action === "create") {
+      if (typeof body.service !== "string" || !body.service.trim()) {
+        return json({ error: "Missing 'service' in request" }, 400);
+      }
       const { data: job, error } = await userClient.from("ai_jobs").insert({
         user_id: user.id,
         service: body.service,
