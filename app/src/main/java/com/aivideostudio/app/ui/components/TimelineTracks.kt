@@ -2,12 +2,14 @@ package com.aivideostudio.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -18,18 +20,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import coil.compose.AsyncImage
 import com.aivideostudio.app.core.model.Project
 import com.aivideostudio.app.ui.theme.Cyan
 import com.aivideostudio.app.ui.theme.InkElevated
 import com.aivideostudio.app.ui.theme.Pink
 import com.aivideostudio.app.ui.theme.TextMid
 import com.aivideostudio.app.ui.theme.Violet
+import com.aivideostudio.app.engine.WaveformRepository
+import java.io.File
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** Time-aligned overview of the project's video, audio, text, and overlay lanes. */
 @Composable
@@ -37,10 +54,12 @@ fun TimelineTracks(
     project: Project,
     selectedClipIndex: Int,
     onSelectClip: (Int) -> Unit,
+    onMoveClip: (Int, Int) -> Unit,
 ) {
     val duration = project.clips.sumOf { it.effectiveDuration }.coerceAtLeast(1.0)
     val pixelsPerSecond = 48f
     val timelineWidth = (duration.toFloat() * pixelsPerSecond).dp
+    val density = LocalDensity.current
     val rulerStep = when {
         duration > 180 -> 30
         duration > 60 -> 10
@@ -64,11 +83,29 @@ fun TimelineTracks(
             Row(Modifier.fillMaxHeight()) {
                 project.clips.forEachIndexed { index, clip ->
                     val width = (clip.effectiveDuration.toFloat() * pixelsPerSecond).dp
+                    val clipStart = project.clips.take(index).sumOf { it.effectiveDuration }
+                    var dragOffsetPx by remember(clip.id) { mutableFloatStateOf(0f) }
                     Box(
-                        Modifier.width(width).fillMaxHeight().padding(end = 3.dp)
-                            .clip(RoundedCornerShape(7.dp))
+                        Modifier.offset { IntOffset(dragOffsetPx.roundToInt(), 0) }
+                            .width(width).fillMaxHeight().zIndex(if (dragOffsetPx != 0f) 1f else 0f)
+                            .padding(end = 3.dp).clip(RoundedCornerShape(7.dp))
+                            .background(if (index == selectedClipIndex) Violet.copy(alpha = 0.92f) else Violet.copy(alpha = 0.48f))
                             .clickable { onSelectClip(index) }
-                            .background(if (index == selectedClipIndex) Violet.copy(alpha = 0.92f) else Violet.copy(alpha = 0.48f)),
+                            .pointerInput(clip.id, index) {
+                                detectDragGestures(
+                                    onDragStart = { onSelectClip(index) },
+                                    onDragEnd = {
+                                        val draggedCenter = clipStart + clip.effectiveDuration / 2.0 + dragOffsetPx / density.density / pixelsPerSecond
+                                        val target = clipIndexAtTime(project.clips, draggedCenter)
+                                        if (target != index) onMoveClip(index, target)
+                                        dragOffsetPx = 0f
+                                    },
+                                    onDragCancel = { dragOffsetPx = 0f },
+                                ) { change, dragAmount ->
+                                    change.consume()
+                                    dragOffsetPx += dragAmount.x
+                                }
+                            },
                         contentAlignment = Alignment.CenterStart,
                     ) {
                         Text(
@@ -91,11 +128,11 @@ fun TimelineTracks(
                     val start = track.startSec.coerceIn(0.0, duration)
                     val remaining = (duration - start).coerceAtLeast(0.0)
                     val visibleDuration = (track.durationSec.takeIf { it > 0.0 } ?: remaining).coerceAtMost(remaining)
-                    PositionedBlock(
+                    WaveformBlock(
+                        audioPath = track.path,
                         startSec = start,
                         widthSec = visibleDuration,
                         pixelsPerSecond = pixelsPerSecond,
-                        color = Cyan.copy(alpha = 0.68f),
                         label = track.name.ifBlank { track.path.substringAfterLast('/') },
                     )
                 }
@@ -134,6 +171,16 @@ fun TimelineTracks(
     }
 }
 
+private fun clipIndexAtTime(clips: List<com.aivideostudio.app.core.model.TimelineClip>, timeSec: Double): Int {
+    if (clips.isEmpty()) return 0
+    var cursor = 0.0
+    clips.forEachIndexed { index, clip ->
+        cursor += clip.effectiveDuration
+        if (timeSec < cursor || index == clips.lastIndex) return index
+    }
+    return clips.lastIndex
+}
+
 @Composable
 private fun TrackRow(label: String, timelineWidth: androidx.compose.ui.unit.Dp, content: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -142,6 +189,38 @@ private fun TrackRow(label: String, timelineWidth: androidx.compose.ui.unit.Dp, 
             Modifier.width(timelineWidth).height(42.dp).background(Color(0xFF11111B), RoundedCornerShape(8.dp)),
             contentAlignment = Alignment.CenterStart,
         ) { content() }
+    }
+}
+
+@Composable
+private fun WaveformBlock(
+    audioPath: String,
+    startSec: Double,
+    widthSec: Double,
+    pixelsPerSecond: Float,
+    label: String,
+) {
+    val context = LocalContext.current
+    val waveform by produceState<File?>(initialValue = null, audioPath) {
+        value = WaveformRepository.imageFor(context, audioPath)
+    }
+    val width = (widthSec.toFloat() * pixelsPerSecond).dp
+    if (width <= 0.dp) return
+    Box(
+        Modifier.offset(x = (startSec.toFloat() * pixelsPerSecond).dp)
+            .width(width).fillMaxHeight().padding(4.dp)
+            .clip(RoundedCornerShape(7.dp)).background(Cyan.copy(alpha = 0.28f)),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        waveform?.let { image ->
+            AsyncImage(
+                model = image,
+                contentDescription = "Waveform for $label",
+                contentScale = ContentScale.FillBounds,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Text(label, Modifier.align(Alignment.TopStart).padding(horizontal = 6.dp, vertical = 2.dp), color = Color.White, maxLines = 1, style = MaterialTheme.typography.labelSmall)
     }
 }
 

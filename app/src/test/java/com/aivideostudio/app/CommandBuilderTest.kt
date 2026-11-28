@@ -7,6 +7,7 @@ import com.aivideostudio.app.core.engine.FfmpegUtils
 import com.aivideostudio.app.core.engine.ImageCommands
 import com.aivideostudio.app.core.engine.TextCommands
 import com.aivideostudio.app.core.engine.VideoCommands
+import com.aivideostudio.app.core.engine.WaveformCommand
 import com.aivideostudio.app.core.model.CaptionCue
 import com.aivideostudio.app.core.model.FitMode
 import com.aivideostudio.app.core.model.MediaInfo
@@ -209,6 +210,13 @@ class CommandBuilderTest {
         assertTrue(plan.steps.any { it.label == "Burning text overlays" })
         assertTrue(plan.steps.any { it.args.firstOrNull() == "__WRITE_FILE__" })
         assertEquals("/out.mp4", plan.outputPath)
+    }
+
+    @Test fun waveformCommandProducesOneCompactAudioVisualization() {
+        val args = WaveformCommand.build("/music track.mp3", "/cache/waveform.png")
+        assertTrue(args.contains("-filter_complex"))
+        assertTrue(args.any { it.contains("showwavespic=s=1200x96") })
+        assertTrue(args.containsAll(listOf("-frames:v", "1", "/cache/waveform.png")))
     }
 
     @Test fun editorPreviewIsCappedForQuickDraftPlayback() {

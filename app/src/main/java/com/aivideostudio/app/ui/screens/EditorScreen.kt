@@ -213,6 +213,14 @@ class EditorViewModel : ViewModel() {
         p.copy(clips = list)
     }
 
+    fun moveClip(fromIndex: Int, toIndex: Int) = mutate { p ->
+        if (fromIndex !in p.clips.indices || toIndex !in p.clips.indices || fromIndex == toIndex) return@mutate p
+        val list = p.clips.toMutableList()
+        val clip = list.removeAt(fromIndex)
+        list.add(toIndex, clip)
+        p.copy(clips = list)
+    }
+
     fun addAudio(uri: Uri) {
         viewModelScope.launch {
             errorMessage = null
@@ -425,11 +433,23 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         },
                     )
                 }
-                TimelineTracks(project, selectedIndex) { index ->
-                    selectedClipIndex = index
-                    timelinePosition = project.clips.take(index).sumOf { it.effectiveDuration }.toFloat()
-                    seekRevision++
-                }
+                TimelineTracks(
+                    project = project,
+                    selectedClipIndex = selectedIndex,
+                    onSelectClip = { index ->
+                        selectedClipIndex = index
+                        timelinePosition = project.clips.take(index).sumOf { it.effectiveDuration }.toFloat()
+                        seekRevision++
+                    },
+                    onMoveClip = { from, to ->
+                        val selectedId = project.clips.getOrNull(selectedIndex)?.id
+                        val reordered = project.clips.toMutableList().apply { add(to, removeAt(from)) }
+                        vm.moveClip(from, to)
+                        selectedClipIndex = reordered.indexOfFirst { it.id == selectedId }.coerceAtLeast(0)
+                        timelinePosition = reordered.take(selectedClipIndex).sumOf { it.effectiveDuration }.toFloat()
+                        seekRevision++
+                    },
+                )
             }
 
             // ── Clips ──
