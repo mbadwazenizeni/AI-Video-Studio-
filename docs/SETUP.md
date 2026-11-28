@@ -19,11 +19,21 @@ Notes:
 
 ## 2. Supabase backend (already deployed)
 
+> **⚠️ Use a dedicated Supabase project.** The project currently connected
+> (`lxhkkseiqfajcildpgmu`) turned out to be a **shared production database** for an
+> unrelated business application. An early migration briefly replaced that app's
+> shared `on_auth_user_created` trigger; it has since been **fully restored** and the
+> stray policies removed. The migration no longer creates a `profiles` table or auth
+> trigger, so it is safe on shared projects — but for a clean deployment, create a
+> **new, empty Supabase project** and point the app at it (Settings → Advanced backend
+> settings). Do not run this backend against another app's production database.
+
 The connected project `lxhkkseiqfajcildpgmu` (eu-west-1) already has:
 
 | Resource | State |
 |---|---|
-| Migration `ai_video_studio_init` | Applied — profiles, projects, ai_jobs, templates, usage_events, RLS, triggers |
+| Migration `ai_video_studio_init` | Applied — projects, ai_jobs, templates, usage_events, RLS |
+| Corrective migration `restore_shared_auth_trigger` | Applied — restored the shared project's original auth trigger |
 | Storage buckets `media-uploads`, `ai-outputs` | Created, private, per-user folder policies |
 | Edge Function `ai-jobs` | ACTIVE, verify_jwt=true |
 | Edge Function `templates` | ACTIVE, verify_jwt=true |
@@ -50,6 +60,14 @@ supabase secrets set OPENAI_API_KEY=sk-xxx             # optional — faster/che
 ```
 
 Get a Replicate token at https://replicate.com/account/api-tokens. Without it, jobs fail fast with a clear "Backend not configured" message; offline tools are unaffected.
+
+> **Billing:** both provider accounts must have active credit. A live smoke test
+> confirmed the keys authenticate, but generation returned **OpenAI "no credits
+> remaining"** and **Replicate 402 "Insufficient credit"**. Add credit at
+> [platform.openai.com/settings/organization/billing](https://platform.openai.com/settings/organization/billing/)
+> and [replicate.com/account/billing](https://replicate.com/account/billing).
+> The edge function surfaces these provider errors verbatim on the job, so the app
+> shows a clear message rather than failing silently.
 
 ### Model overrides (optional)
 
