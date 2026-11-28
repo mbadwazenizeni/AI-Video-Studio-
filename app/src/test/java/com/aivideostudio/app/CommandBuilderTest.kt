@@ -215,6 +215,19 @@ class CommandBuilderTest {
         assertEquals("/out.mp4", plan.outputPath)
     }
 
+    @Test fun stillPhotoDurationControlsRenderedSegmentLength() {
+        val project = Project(
+            id = "photo-duration", name = "Photo duration",
+            clips = listOf(TimelineClip("photo", "/photo.jpg", MediaKind.IMAGE, durationSec = 7.5)),
+        )
+        val plan = EditorRenderer.build(
+            project,
+            mapOf("/photo.jpg" to MediaInfo("/photo.jpg", MediaKind.IMAGE, width = 1200, height = 800)),
+            "/tmp/work", "/out.mp4", "/fonts", { null }, true,
+        )
+        assertTrue(plan.steps.first().args.containsAll(listOf("-t", "7.500")))
+    }
+
     @Test fun waveformCommandProducesOneCompactAudioVisualization() {
         val args = WaveformCommand.build("/music track.mp3", "/cache/waveform.png")
         assertTrue(args.contains("-filter_complex"))
