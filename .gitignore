@@ -1,0 +1,30 @@
+# Gradle
+.gradle/
+build/
+app/build/
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Kotlin / Java
+*.class
+*.log
+
+# Node (preview tooling)
+node_modules/
+
+# Supabase local
+supabase/.temp/
+supabase/.branches/
+
+# Secrets — never commit provider keys
+.env
+.env.*
+*.keystore
+!debug.keystore

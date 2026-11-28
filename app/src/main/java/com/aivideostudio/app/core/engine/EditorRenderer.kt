@@ -1,0 +1,204 @@
+package com.aivideostudio.app.core.engine
+
+import com.aivideostudio.app.core.model.FitMode
+import com.aivideostudio.app.core.model.LookPresets
+import com.aivideostudio.app.core.model.MediaInfo
+import com.aivideostudio.app.core.model.MediaKind
+import com.aivideostudio.app.core.model.PlatformPreset
+import com.aivideostudio.app.core.model.Project
+import com.aivideostudio.app.core.model.TextStyles
+
+/**
+ * Compiles a timeline [Project] into a sequential FFmpeg render plan:
+ * normalize each clip → join (cuts or transitions) → mix audio tracks →
+ * burn text overlays → composite picture overlays.
+ */
+object EditorRenderer {
+
+    fun build(
+        project: Project,
+        infos: Map<String, MediaInfo>,
+        workDir: String,
+        outputPath: String,
+        fontsDir: String,
+        fontFileFor: (String?) -> String?,
+        gpl: Boolean,
+    ): CommandPlan {
+        require(project.clips.isNotEmpty()) { "Add at least one clip to the timeline" }
+        val preset = PlatformPreset.byId(project.platformId)
+        val w = preset.defaultW
+        val h = preset.defaultH
+        val fit = runCatching { FitMode.valueOf(project.fitMode) }.getOrDefault(FitMode.FIT_PAD)
+        val fps = 30
+        val steps = mutableListOf<CommandStep>()
+        val n = project.clips.size
+
+        // 1 ── Normalize every clip into an identical-format segment.
+        val segmentPaths = mutableListOf<String>()
+        val segmentInfos = mutableListOf<MediaInfo>()
+        project.clips.forEachIndexed { i, clip ->
+            val info = infos[clip.path]
+            val segDur = clip.effectiveDuration.coerceAtLeast(0.1)
+            val segPath = "$workDir/seg_$i.mp4"
+            segmentPaths.add(segPath)
+            segmentInfos.add(MediaInfo(segPath, MediaKind.VIDEO, durationSec = segDur, width = w, height = h, audioCodec = "aac"))
+
+            val args = mutableListOf("-y", "-hide_banner", "-nostdin")
+            val isImage = clip.kind == MediaKind.IMAGE
+            if (isImage) {
+                args.addAll(listOf("-loop", "1", "-t", FfmpegUtils.sec(segDur), "-i", clip.path))
+            } else {
+                if (clip.trimStart > 0) args.addAll(listOf("-ss", FfmpegUtils.sec(clip.trimStart)))
+                args.addAll(listOf("-i", clip.path))
+                val sourceDur = clip.effectiveEnd - clip.trimStart
+                if (sourceDur > 0) args.addAll(listOf("-t", FfmpegUtils.sec(sourceDur)))
+            }
+            val hasAudio = !isImage && (info?.hasAudio ?: true)
+            if (!hasAudio) args.addAll(listOf("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"))
+
+            val vFilters = mutableListOf<String>()
+            if (!isImage && clip.speed != 1f) vFilters.add("setpts=PTS/${FfmpegUtils.num(clip.speed)}")
+            vFilters.add(FfmpegUtils.scaleFilter(w, h, if (fit == FitMode.FIT_PAD) FitMode.FIT_BLACK else fit))
+            vFilters.add("fps=$fps")
+            val look = LookPresets.byId(clip.lookId)
+            if (clip.lookId != "none" && !LookPresets.needsSplit(clip.lookId) && look.videoFilters.isNotBlank()) {
+                vFilters.add(look.videoFilters)
+            }
+            if (clip.fadeIn > 0) vFilters.add("fade=t=in:st=0:d=${FfmpegUtils.sec(clip.fadeIn.toDouble())}")
+            if (clip.fadeOut > 0 && segDur > clip.fadeOut) {
+                vFilters.add("fade=t=out:st=${FfmpegUtils.sec(segDur - clip.fadeOut)}:d=${FfmpegUtils.sec(clip.fadeOut.toDouble())}")
+            }
+            vFilters.add("format=yuv420p")
+            vFilters.add("setsar=1")
+            args.addAll(listOf("-vf", vFilters.joinToString(",")))
+
+            val aFilters = mutableListOf<String>()
+            if (!isImage && clip.speed != 1f) aFilters.add(FfmpegUtils.atempoChain(clip.speed))
+            if (clip.volume != 1f) aFilters.add("volume=${FfmpegUtils.num(clip.volume)}")
+            if (clip.fadeIn > 0) aFilters.add("afade=t=in:st=0:d=${FfmpegUtils.sec(clip.fadeIn.toDouble())}")
+            if (clip.fadeOut > 0 && segDur > clip.fadeOut) {
+                aFilters.add("afade=t=out:st=${FfmpegUtils.sec(segDur - clip.fadeOut)}:d=${FfmpegUtils.sec(clip.fadeOut.toDouble())}")
+            }
+            args.addAll(listOf("-map", "0:v"))
+            if (hasAudio) {
+                args.addAll(listOf("-map", "0:a"))
+                if (aFilters.isNotEmpty()) args.addAll(listOf("-af", aFilters.joinToString(",")))
+            } else {
+                args.addAll(listOf("-map", "1:a", "-shortest"))
+            }
+            args.addAll(FfmpegUtils.videoEncoder("mp4", "high", gpl))
+            args.addAll(FfmpegUtils.audioEncoder("mp4"))
+            args.addAll(listOf("-movflags", "+faststart", segPath))
+            steps.add(CommandStep("Rendering clip ${i + 1}/$n", args, 0.5f / n))
+        }
+
+        // 2 ── Join segments.
+        val totalDur = segmentInfos.sumOf { it.durationSec }
+        val joinedPath = "$workDir/joined.mp4"
+        val transitions = project.clips.drop(1).map { it.transitionIn }.filter { it != "none" }
+        if (n == 1) {
+            steps.add(CommandStep("Preparing timeline", listOf("-y", "-hide_banner", "-nostdin", "-i", segmentPaths[0], "-c", "copy", joinedPath), 0.02f))
+        } else if (transitions.isNotEmpty()) {
+            steps.add(CommandStep("Joining with transitions",
+                VideoCommands.joinWithTransitions(segmentInfos, joinedPath, w, h, fps, transitions.first(), 0.5, gpl), 0.12f))
+        } else {
+            val listFile = "$workDir/concat.txt"
+            val listContent = segmentPaths.joinToString("\n") { FfmpegUtils.concatLine(it) }
+            // The list file is written by the engine via a pre-step marker.
+            steps.add(CommandStep("Writing concat list", listOf("__WRITE_FILE__", listFile, listContent), 0.01f))
+            steps.add(CommandStep("Joining clips", listOf("-y", "-hide_banner", "-nostdin", "-f", "concat", "-safe", "0", "-i", listFile, "-c", "copy", "-movflags", "+faststart", joinedPath), 0.06f))
+        }
+
+        var current = joinedPath
+
+        // 3 ── Mix extra audio tracks over the timeline.
+        if (project.audioTracks.isNotEmpty()) {
+            val mixedPath = "$workDir/mixed.mp4"
+            val args = mutableListOf("-y", "-hide_banner", "-nostdin", "-i", current)
+            project.audioTracks.forEach { args.addAll(listOf("-i", it.path)) }
+            val fc = StringBuilder("[0:a]volume=1.0[base];")
+            val labels = StringBuilder("[base]")
+            project.audioTracks.forEachIndexed { k, track ->
+                val delayMs = (track.startSec * 1000).toLong().coerceAtLeast(0)
+                val chain = mutableListOf("volume=${FfmpegUtils.num(track.volume)}")
+                if (track.fadeIn > 0) chain.add("afade=t=in:st=0:d=${FfmpegUtils.sec(track.fadeIn)}")
+                if (track.fadeOut > 0 && track.durationSec > track.fadeOut) {
+                    chain.add("afade=t=out:st=${FfmpegUtils.sec(track.durationSec - track.fadeOut)}:d=${FfmpegUtils.sec(track.fadeOut)}")
+                }
+                chain.add("adelay=$delayMs|$delayMs")
+                fc.append("[${k + 1}:a]").append(chain.joinToString(",")).append("[t$k];")
+                labels.append("[t$k]")
+            }
+            fc.append(labels).append("amix=inputs=${project.audioTracks.size + 1}:duration=first:normalize=0,alimiter=limit=0.95[aout]")
+            args.addAll(listOf("-filter_complex", fc.toString(), "-map", "0:v", "-map", "[aout]", "-c:v", "copy"))
+            args.addAll(FfmpegUtils.audioEncoder("mp4"))
+            args.addAll(listOf("-movflags", "+faststart", mixedPath))
+            steps.add(CommandStep("Mixing audio tracks", args, 0.1f))
+            current = mixedPath
+        }
+
+        // 4 ── Burn text overlays (drawtext chain).
+        if (project.texts.isNotEmpty()) {
+            val textedPath = "$workDir/texted.mp4"
+            val args = mutableListOf("-y", "-hide_banner", "-nostdin", "-i", current)
+            val filters = mutableListOf<String>()
+            project.texts.forEachIndexed { k, t ->
+                val style = TextStyles.byId(t.styleId)
+                val textFile = "$workDir/text_$k.txt"
+                val content = if (style.uppercase) t.text.uppercase() else t.text
+                steps.add(CommandStep("Preparing text ${k + 1}", listOf("__WRITE_FILE__", textFile, content), 0.005f))
+                val size = (h * 0.055 * style.sizeFactor * t.sizeFactor).toInt().coerceAtLeast(12)
+                val y = when (t.position) { "top" -> "h*0.08"; "center" -> "(h-text_h)/2"; else -> "h-text_h-h*0.10" }
+                val parts = mutableListOf<String>()
+                fontFileFor(style.fontAsset)?.let { parts.add("fontfile=$it") }
+                parts.add("textfile=$textFile")
+                parts.add("fontsize=$size")
+                parts.add("fontcolor=${FfmpegUtils.assColorToHex(style.primaryColor)}")
+                parts.add("borderw=${style.outline.toInt().coerceAtLeast(0)}")
+                parts.add("bordercolor=${FfmpegUtils.assColorToHex(style.outlineColor)}")
+                parts.add("x=(w-text_w)/2")
+                parts.add("y=$y")
+                parts.add("line_spacing=8")
+                if (style.borderStyle == 3) { parts.add("box=1"); parts.add("boxcolor=black@0.55"); parts.add("boxborderw=18") }
+                val end = if (t.endSec > 0) t.endSec else totalDur
+                parts.add("enable='between(t,${FfmpegUtils.sec(t.startSec)},${FfmpegUtils.sec(end)})'")
+                filters.add("drawtext=" + parts.joinToString(":"))
+            }
+            args.addAll(listOf("-vf", filters.joinToString(","), "-c:a", "copy"))
+            args.addAll(FfmpegUtils.videoEncoder("mp4", "high", gpl))
+            args.addAll(listOf("-movflags", "+faststart", textedPath))
+            steps.add(CommandStep("Burning text overlays", args, 0.12f))
+            current = textedPath
+        }
+
+        // 5 ── Composite picture/video overlays.
+        if (project.overlays.isNotEmpty()) {
+            val args = mutableListOf("-y", "-hide_banner", "-nostdin", "-i", current)
+            project.overlays.forEach { ov ->
+                if (ov.kind == MediaKind.IMAGE) args.addAll(listOf("-loop", "1", "-i", ov.path))
+                else args.addAll(listOf("-i", ov.path))
+            }
+            val fc = StringBuilder()
+            var prev = "0:v"
+            project.overlays.forEachIndexed { k, ov ->
+                val ow = FfmpegUtils.even((w * ov.scale).toInt().coerceAtLeast(16))
+                val (x, y) = FfmpegUtils.overlayXY(ov.position)
+                val end = if (ov.endSec > 0) ov.endSec else totalDur
+                fc.append("[${k + 1}:v]scale=$ow:-1,format=rgba,colorchannelmixer=aa=${FfmpegUtils.num(ov.opacity)}[ov$k];")
+                fc.append("[$prev][ov$k]overlay=$x:$y:enable='between(t,${FfmpegUtils.sec(ov.startSec)},${FfmpegUtils.sec(end)})':eof_action=pass[vx$k];")
+                prev = "vx$k"
+            }
+            args.addAll(listOf("-filter_complex", fc.toString().trimEnd(';'), "-map", "[$prev]", "-map", "0:a?", "-c:a", "copy"))
+            args.addAll(FfmpegUtils.videoEncoder("mp4", "high", gpl))
+            args.add("-shortest")
+            args.addAll(listOf("-movflags", "+faststart", outputPath))
+            steps.add(CommandStep("Compositing overlays", args, 0.12f))
+            current = outputPath
+        }
+
+        if (current != outputPath) {
+            steps.add(CommandStep("Finalizing", listOf("-y", "-hide_banner", "-nostdin", "-i", current, "-c", "copy", "-movflags", "+faststart", outputPath), 0.02f))
+        }
+        return CommandPlan(steps, outputPath)
+    }
+}

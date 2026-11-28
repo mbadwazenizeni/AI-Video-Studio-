@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Video Studio — Design Preview</title>
+<style>
+  :root{
+    --ink:#0b0b14; --surface:#14141f; --card:#1b1b2a; --elev:#232336;
+    --violet:#8b5cf6; --violet-deep:#6d28d9; --cyan:#22d3ee; --pink:#f472b6;
+    --text:#f1f0f7; --mid:#a5a3b8; --ok:#34d399; --warn:#fbbf24; --bad:#f87171;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif}
+  body{background:radial-gradient(1200px 800px at 20% -10%,#1e1440 0%,#0a0a12 55%) fixed;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:24px;color:var(--text)}
+  .banner{max-width:900px;text-align:center;margin-bottom:18px}
+  .banner h1{font-size:20px;background:linear-gradient(90deg,var(--violet),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .banner p{color:var(--mid);font-size:13px;margin-top:6px}
+  .phone{width:390px;height:800px;background:var(--ink);border-radius:44px;border:10px solid #1d1d2b;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px #2c2c40;overflow:hidden;position:relative;display:flex;flex-direction:column}
+  .statusbar{height:30px;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:11px;color:var(--mid);flex:none}
+  .screen{flex:1;overflow-y:auto;padding:14px 16px 20px;scrollbar-width:thin;scrollbar-color:#333 transparent}
+  .screen::-webkit-scrollbar{width:4px}.screen::-webkit-scrollbar-thumb{background:#333;border-radius:2px}
+  .nav{flex:none;display:flex;background:var(--surface);border-top:1px solid #232336;padding:6px 4px 12px}
+  .nav button{flex:1;background:none;border:none;color:var(--mid);font-size:10px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;padding:6px 0;border-radius:12px}
+  .nav button .ico{font-size:19px}
+  .nav button.on{color:var(--cyan)}
+  .nav button.on .ico{filter:drop-shadow(0 0 6px rgba(34,211,238,.7))}
+  .hero{border-radius:22px;padding:20px;background:linear-gradient(120deg,var(--violet-deep),var(--violet) 55%,var(--cyan));margin-bottom:14px}
+  .hero .kicker{font-size:11px;letter-spacing:1.5px;opacity:.9}
+  .hero h2{font-size:25px;margin:8px 0 6px}
+  .hero p{font-size:12.5px;opacity:.88}
+  .hero .row{display:flex;gap:8px;margin-top:14px}
+  .btn{border:none;border-radius:12px;padding:10px 16px;font-size:13px;font-weight:600;cursor:pointer}
+  .btn.white{background:#fff;color:#4c1d95}
+  .btn.ghost{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.35)}
+  .btn.primary{background:linear-gradient(90deg,var(--violet),#7c3aed);color:#fff;width:100%;padding:14px}
+  .btn.cyan{background:linear-gradient(90deg,#0891b2,var(--cyan));color:#04222b;width:100%;padding:14px}
+  .btn.small{padding:7px 12px;font-size:12px;background:var(--elev);color:var(--text);border:1px solid #34344c}
+  h3.sec{font-size:15px;margin:18px 0 10px;display:flex;justify-content:space-between;align-items:center}
+  h3.sec a{font-size:12px;color:var(--cyan);cursor:pointer;font-weight:500}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .card{background:var(--card);border-radius:16px;padding:13px;cursor:pointer;border:1px solid transparent;transition:.15s}
+  .card:hover{border-color:#3b3b58;transform:translateY(-1px)}
+  .card .ic{width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:18px;margin-bottom:9px}
+  .card b{font-size:13.5px;display:block}
+  .card span{font-size:11.5px;color:var(--mid);display:block;margin-top:3px;line-height:1.35}
+  .chips{display:flex;gap:7px;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
+  .chip{flex:none;background:var(--card);border:1px solid #2e2e46;color:var(--mid);border-radius:20px;padding:7px 13px;font-size:12px;cursor:pointer}
+  .chip.on{background:rgba(34,211,238,.12);border-color:var(--cyan);color:var(--cyan)}
+  .job{background:var(--elev);border-radius:14px;padding:12px;margin-bottom:9px}
+  .job .top{display:flex;align-items:center;gap:8px;font-size:13px}
+  .dot{width:8px;height:8px;border-radius:50%}
+  .bar{height:5px;background:#101018;border-radius:3px;margin-top:9px;overflow:hidden}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--violet),var(--cyan));border-radius:3px;transition:width .2s}
+  .muted{color:var(--mid);font-size:12px}
+  .sheet{position:absolute;inset:0;background:var(--ink);z-index:20;display:flex;flex-direction:column;animation:up .22s ease}
+  @keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+  .sheet header{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid #1f1f30;flex:none}
+  .sheet header b{font-size:15px;flex:1}
+  .x{background:none;border:none;color:var(--mid);font-size:20px;cursor:pointer}
+  .sheet .body{flex:1;overflow-y:auto;padding:16px}
+  .field{margin-bottom:14px}
+  .field label{font-size:11.5px;color:var(--mid);display:block;margin-bottom:6px}
+  .field select,.field input[type=text],.field textarea{width:100%;background:var(--card);border:1px solid #30304a;color:var(--text);border-radius:11px;padding:11px;font-size:13px}
+  .field textarea{min-height:74px;resize:vertical}
+  .field input[type=range]{width:100%;accent-color:var(--cyan)}
+  .rangeval{float:right;color:var(--cyan);font-size:11.5px}
+  .toggle{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:13px}
+  .sw{width:42px;height:24px;border-radius:14px;background:#33334c;position:relative;cursor:pointer;transition:.15s}
+  .sw::after{content:'';position:absolute;width:18px;height:18px;border-radius:50%;background:#888;top:3px;left:3px;transition:.15s}
+  .sw.on{background:var(--violet)}.sw.on::after{left:21px;background:#fff}
+  .pick{border:1.5px dashed #3c3c5a;border-radius:13px;padding:16px;text-align:center;color:var(--mid);font-size:12.5px;cursor:pointer;margin-bottom:14px}
+  .pick:hover{border-color:var(--cyan);color:var(--cyan)}
+  .result{background:var(--elev);border-radius:14px;padding:15px;margin-top:14px}
+  .result b{color:var(--ok)}
+  .stage{color:var(--cyan);font-size:13px;margin-bottom:8px}
+  .timeline{background:var(--card);border-radius:14px;padding:12px;margin-bottom:10px}
+  .timeline .clip{display:flex;align-items:center;gap:8px;background:var(--elev);border-radius:10px;padding:9px;margin-bottom:7px;font-size:12px}
+  .timeline .clip .grip{color:#555;cursor:grab}
+  .timeline .clip b{flex:1;font-weight:500}
+  .timeline .clip .del{color:var(--bad);cursor:pointer;background:none;border:none;font-size:14px}
+  .track{height:34px;border-radius:8px;margin-bottom:6px;display:flex;align-items:center;padding:0 10px;font-size:11px;color:#fff;overflow:hidden;white-space:nowrap}
+  .track.v{background:linear-gradient(90deg,#4c1d95,#6d28d9)}
+  .track.a{background:linear-gradient(90deg,#0e7490,#0891b2)}
+  .track.t{background:linear-gradient(90deg,#9d174d,#be185d)}
+  .search{width:100%;background:var(--card);border:1px solid #30304a;color:var(--text);border-radius:12px;padding:11px 14px;font-size:13px;margin-bottom:12px}
+  .empty{text-align:center;color:var(--mid);padding:36px 0;font-size:13px}
+  .empty .big{font-size:34px;display:block;margin-bottom:10px}
+  .pill{display:inline-block;font-size:10px;padding:3px 8px;border-radius:8px;background:rgba(52,211,153,.14);color:var(--ok);margin-left:6px}
+  .note{font-size:11px;color:var(--mid);background:var(--card);border-radius:10px;padding:10px;margin-top:12px;line-height:1.5}
+  @media(max-width:440px){body{padding:0}.banner{display:none}.phone{width:100vw;height:100vh;border-radius:0;border:none}}
+</style>
+</head>
+<body>
+<div class="banner">
+  <h1>AI Video Studio — interactive design preview</h1>
+  <p>This mirrors the real Android app (Kotlin + Jetpack Compose) in this repo. Click around: tools, AI services, editor and settings all respond. Renders are simulated here; on the phone they run through FFmpeg.</p>
+</div>
+<div class="phone">
+  <div class="statusbar"><span>9:41</span><span>AI Video Studio</span><span>🔋 87%</span></div>
+  <div class="screen" id="screen"></div>
+  <div class="nav" id="nav"></div>
+</div>
+<script>
+const PLATFORMS=["YouTube 4K","YouTube HD","YouTube Shorts","Facebook Feed","Facebook Reels","Instagram Feed","Instagram Portrait","Instagram Reels","Instagram Stories","TikTok","X / Twitter","Snapchat","LinkedIn","Pinterest","WhatsApp Status","Custom 4K UHD"];
+const STYLES=["Viral Bold (Yellow)","Beast Pop","Neon Glow","TikTok Classic Box","Bebas Clean","Archivo Headline","Terminal Typewriter","Karaoke Highlight","Sunset Gradient","Minimal Clean","Quote Serif","Meme Impact"];
+const LOOKS=["Original","Vivid Pop","Cinematic Teal & Orange","Golden Hour","Film Noir","Vintage Film","Retro VHS","Dreamy Soft Glow","Cool Blue","Warm Tone","Dramatic HDR","Cyberpunk Neon","Faded Film","Pencil Sketch","Pop Art","Infrared","Crystal Sharpen","Soft Focus"];
+const VOICES=["Original","Deep Voice","Chipmunk","Robot","Alien","Telephone","Megaphone","Cathedral","Stadium Announcer","Nightcore","Slowed + Reverb","Whisper"];
+const TOOLS=[
+ ["convert_video","🔁","Convert Video","MP4 · MKV · WebM · MOV · AVI · HEVC","Video"],
+ ["platform_resize","📐","Social Resize 4K","Reframe up to 4K UHD for every platform","Video"],
+ ["add_audio","🎵","Add / Replace Audio","Mux music or voice into any video","Video"],
+ ["mute_video","🔇","Remove Audio","Strip the audio track completely","Video"],
+ ["video_volume","🔊","Video Volume","Boost or lower video sound","Video"],
+ ["auto_captions","💬","AI Auto Captions","Offline speech → styled captions","AI"],
+ ["burn_captions","📝","Burn SRT / ASS","Hard-subtitle from a caption file","Text"],
+ ["add_text","🔤","Add Text / Quotes","Viral fonts, colors & animations","Text"],
+ ["quote_video","❝","Quote Video Maker","Quote → shareable animated video","Text"],
+ ["background_ai","🧍","AI Background Studio","Remove · blur · replace (on-device)","AI"],
+ ["trim_video","✂️","Trim Video","Cut the exact section you need","Video"],
+ ["join_videos","🔗","Join Videos","Merge clips with transitions","Video"],
+ ["split_video","🧩","Split Video","Separate into equal parts","Video"],
+ ["extend_video","🔁","Extend / Loop","Repeat to a target length","Video"],
+ ["extract_audio","🎧","Extract Audio","Pull the soundtrack out","Video"],
+ ["compress_video","🗜️","Compress Video","Smart size control, target MB","Video"],
+ ["slideshow","🖼️","Photos → Video","Ken Burns, transitions & music","Video"],
+ ["overlay_media","📺","Picture-in-Picture","Layer video / images on video","Video"],
+ ["speed_video","⏩","Speed Ramp","0.25× – 4× slow-mo & speed-up","Video"],
+ ["reverse_video","⏪","Reverse Video","Play it backwards","Video"],
+ ["rotate_flip","🔄","Rotate / Flip","90° turns, mirror","Video"],
+ ["crop_video","🔲","Crop Video","Cut the frame to a region","Video"],
+ ["stabilize","🎯","Stabilize","Two-pass shake removal","Video"],
+ ["denoise_video","✨","Clean Up Video","Remove grain & noise","Video"],
+ ["color_grade","🎨","Video Looks","Trending color grades","Video"],
+ ["watermark","©️","Watermark / Logo","Brand your videos","Video"],
+ ["video_to_gif","🎞️","Video → GIF","Reactions & memes","Video"],
+ ["extract_frames","📸","Extract Frames","Save photos from video (ZIP)","Video"],
+ ["thumbnail","🌄","Thumbnail Grabber","Pick the perfect cover frame","Video"],
+ ["video_fade","🌫️","Video Fades","Smooth picture + sound fades","Video"],
+ ["video_eq","🎚️","Video Bass/Treble/Echo","Shape video sound","Video"],
+ ["video_voice_changer","🗣️","Change Video Voices","Transform voices in video","Video"],
+ ["convert_audio","🎼","Convert Audio","MP3 · M4A · WAV · OGG · Opus · FLAC","Audio"],
+ ["trim_audio","✂️","Trim Audio","Cut a section of a track","Audio"],
+ ["join_audio","🔗","Join Audio","Merge tracks, crossfade","Audio"],
+ ["extend_audio","🔁","Extend / Loop Audio","Loop to target length","Audio"],
+ ["audio_volume","🔊","Audio Volume","Boost or lower","Audio"],
+ ["compress_audio","🗜️","Compress Audio","Lower bitrate, smaller files","Audio"],
+ ["audio_eq","🎚️","Bass · Treble · Echo","Shape the sound","Audio"],
+ ["voice_changer","🎭","Voice Changer","Deep, robot, alien, nightcore…","Audio"],
+ ["audio_fade","🌫️","Audio Fades","Smooth fade in / out","Audio"],
+ ["normalize_audio","📢","Loudness Normalize","Broadcast level (EBU R128)","Audio"],
+ ["denoise_audio","✨","Clean Up Audio","AI noise reduction","Audio"],
+ ["remove_silence","🤫","Remove Silence","Tighten podcasts","Audio"],
+ ["mix_audio","🎛️","Mix Tracks","Layer music + voice","Audio"],
+ ["audio_visualizer","📊","Waveform Video","Track → shareable video","Audio"],
+ ["photo_effects","🌈","Photo Effects","17 viral looks","Photos"],
+ ["resize_image","📐","Resize Photo","Any platform size","Photos"],
+ ["convert_image","🔁","Convert Photo","JPG · PNG · WebP","Photos"],
+ ["image_text","🔤","Text on Photo","Quotes with trending fonts","Photos"],
+];
+const AI=[
+ ["image_audio_to_video","🪄","Photos + Audio → Video","Generate video from pictures & sound, up to 4K"],
+ ["prompt_to_video","✍️","Prompt → Video","Describe it, and AI films it"],
+ ["lip_sync","👄","Lip-Sync Animation","Make any face speak your audio"],
+ ["translate_captions","🌍","Translate Captions","50+ languages, timing preserved"],
+ ["text_to_video","📜","Script → Video","Story → full video + AI voiceover"],
+ ["screenshot_studio","📱","AI Screenshot Studio","Create & restyle screenshots"],
+ ["audio_to_video","🎬","Audio → Music Video","Visuals that match your track"],
+ ["audio_master","🎚️","AI Audio Mastering","Studio balance & loudness"],
+ ["video_effects","✨","AI Video Effects","Generative restyling (Gen-4 Aleph)"],
+ ["lyrics_studio","🎤","Lyrics & Album Covers","Write songs + design cover art"],
+ ["music_from_lyrics","💿","Lyrics → Song","Vocals in any genre (ACE-Step)"],
+ ["restyle_captions","🔤","Restyle Captions","SRT / VTT / styled ASS"],
+ ["viral_templates","🔥","Viral Template Studio","Trending templates per platform"],
+ ["outfit_change","👗","AI Wardrobe Change","Change dressing in videos & photos"],
+];
+const NAV=[["home","🏠","Home"],["tools","🧰","Tools"],["ai","✨","AI Studio"],["projects","🎬","Projects"],["settings","⚙️","Settings"]];
+let tab="home", jobs=[], projects=[{name:"Launch Teaser",clips:3,platform:"TikTok",updated:"today 14:02"}], toolFilter="All", aiJobs=[];
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function renderNav(){
+  $("#nav").innerHTML=NAV.map(([id,ico,label])=>`<button class="${tab===id?'on':''}" onclick="go('${id}')"><span class="ico">${ico}</span>${label}</button>`).join("");
+}
+function go(t){tab=t;renderNav();render();}
+function render(){
+  const s=$("#screen");
+  if(tab==="home")s.innerHTML=home();
+  else if(tab==="tools")s.innerHTML=tools();
+  else if(tab==="ai")s.innerHTML=ai();
+  else if(tab==="projects")s.innerHTML=projectsView();
+  else if(tab==="settings")s.innerHTML=settings();
+  s.scrollTop=0;
+}
+function home(){
+  const feat=["auto_captions","background_ai","platform_resize","slideshow","compress_video","voice_changer"].map(id=>TOOLS.find(t=>t[0]===id));
+  return `<div class="hero"><div class="kicker">✨ AI VIDEO STUDIO</div><h2>Create. Edit. Go viral.</h2>
+  <p>${TOOLS.length} offline tools · ${AI.length} AI services · up to 4K UHD</p>
+  <div class="row"><button class="btn white" onclick="openEditor()">▶ New Project</button><button class="btn ghost" onclick="alert('File manager: cut · copy · paste · rename · share\\n(full implementation in the Android app)')">📁 Files</button></div></div>
+  <h3 class="sec">Quick tools <a onclick="go('tools')">All ${TOOLS.length} →</a></h3>
+  <div class="grid">${feat.map(t=>toolCard(t)).join("")}</div>
+  <h3 class="sec">Recent jobs</h3>${jobs.length?jobs.slice(0,4).map(jobCard).join(""):`<div class="empty"><span class="big">🎬</span>Your renders will appear here.<br>Pick a tool to start.</div>`}`;
+}
+function toolCard(t){const ai=t[4]==="AI";return `<div class="card" onclick="openTool('${t[0]}')"><div class="ic" style="background:${ai?'rgba(34,211,238,.15)':'rgba(139,92,246,.16)'}">${t[1]}</div><b>${t[2]}</b><span>${t[3]}</span></div>`;}
+function tools(){
+  const cats=["All","Video","Audio","Photos","Text","AI"];
+  const list=TOOLS.filter(t=>toolFilter==="All"||t[4]===toolFilter);
+  return `<h2 style="font-size:21px">Offline Tools</h2><p class="muted" style="margin:4px 0 12px">Everything runs on your device — no internet needed</p>
+  <input class="search" placeholder="Search ${TOOLS.length} tools…" oninput="searchTools(this.value)">
+  <div class="chips">${cats.map(c=>`<div class="chip ${toolFilter===c?'on':''}" onclick="toolFilter='${c}';render()">${c}</div>`).join("")}</div>
+  <div class="grid" id="toolgrid">${list.map(toolCard).join("")}</div>`;
+}
+function searchTools(q){q=q.toLowerCase();$("#toolgrid").innerHTML=TOOLS.filter(t=>(toolFilter==="All"||t[4]===toolFilter)&&(t[2].toLowerCase().includes(q)||t[3].toLowerCase().includes(q))).map(toolCard).join("");}
+function ai(){
+  return `<div class="hero" style="background:linear-gradient(120deg,#3b1d6e,#123b52)"><div class="kicker" style="color:var(--cyan)">✨ ARTIFICIAL INTELLIGENCE</div><h2>AI Studio</h2>
+  <p>Generative video, music, voices & design — powered by your Supabase backend</p></div>
+  <div class="grid">${AI.map(a=>`<div class="card" onclick="openAi('${a[0]}')"><div class="ic" style="background:rgba(34,211,238,.14)">${a[1]}</div><b>${a[2]}</b><span>${a[3]}</span></div>`).join("")}</div>
+  ${aiJobs.length?`<h3 class="sec">AI jobs</h3>${aiJobs.map(j=>`<div class="job"><div class="top"><span class="dot" style="background:${j.done?'var(--ok)':'var(--cyan)'}"></span><b style="flex:1">${j.title}</b><span class="muted">${j.done?'Done ✓':j.stage}</span></div>${j.done?'':`<div class="bar"><i style="width:${j.p}%"></i></div>`}</div>`).join("")}`:''}`;
+}
+function projectsView(){
+  return `<h2 style="font-size:21px">Projects</h2><p class="muted" style="margin:4px 0 14px">Multi-clip timelines with audio, text & overlays</p>
+  <button class="btn primary" onclick="openEditor()">＋ New Project</button>
+  <h3 class="sec">Saved</h3>${projects.map(p=>`<div class="job" style="cursor:pointer" onclick="openEditor()"><div class="top">🎬<b style="flex:1;margin-left:6px">${esc(p.name)}</b><span class="muted">${p.updated}</span></div><div class="muted" style="margin-top:5px">${p.clips} clips · ${p.platform}</div></div>`).join("")}`;
+}
+function settings(){
+  return `<h2 style="font-size:21px;margin-bottom:14px">Settings</h2>
+  <div class="job"><b style="font-size:13.5px">👤 Account (AI services)</b><p class="muted" style="margin:8px 0 10px">Sign in to unlock the 14 online AI services. Offline tools never need an account.</p>
+  <div class="field"><input type="text" placeholder="Email"></div><div class="field"><input type="text" placeholder="Password"></div>
+  <div style="display:flex;gap:8px"><button class="btn small" onclick="alert('Supabase Auth sign-in (real in the Android app)')">Sign in</button><button class="btn small" onclick="alert('Creates a Supabase account; email confirmation per project settings')">Create account</button></div></div>
+  <h3 class="sec">Preferences</h3>
+  ${toggleRow("Save results to gallery","Copy renders into Movies / Music / Pictures",true)}
+  ${toggleRow("Enable AI services","Hide online services to work fully offline",true)}
+  <div class="field"><label>Default export platform</label><select>${PLATFORMS.map(p=>`<option ${p==="TikTok"?"selected":""}>${p}</option>`).join("")}</select></div>
+  <h3 class="sec">About</h3><div class="job"><b>AI Video Studio 1.0.0</b><p class="muted" style="margin-top:6px;line-height:1.5">Offline: FFmpeg (maintained FFmpegKit) · Vosk speech AI · ML Kit segmentation.<br>Online: Supabase Edge Functions → Replicate / OpenAI.<br>Fonts: Anton, Bebas Neue, Archivo Black, Montserrat (OFL).</p></div>`;
+}
+function toggleRow(t,s,on){return `<div class="toggle"><div><div>${t}</div><div class="muted" style="font-size:11px">${s}</div></div><div class="sw ${on?'on':''}" onclick="this.classList.toggle('on')"></div></div>`;}
+function jobCard(j){return `<div class="job"><div class="top"><span class="dot" style="background:${j.done?'var(--ok)':'var(--cyan)'}"></span><b style="flex:1">${esc(j.title)}</b><span class="muted">${j.done?'Done ✓':j.stage}</span></div>${j.done?`<div style="margin-top:9px;display:flex;gap:7px"><button class="btn small">Open</button><button class="btn small">Share</button></div>`:`<div class="bar"><i style="width:${j.p}%"></i></div>`}</div>`;}
+
+function sheet(title,body){
+  const el=document.createElement("div");el.className="sheet";
+  el.innerHTML=`<header><button class="x" onclick="this.closest('.sheet').remove()">←</button><b>${title}</b><span class="pill">offline</span></header><div class="body">${body}</div>`;
+  document.querySelector(".phone").appendChild(el);return el;
+}
+function sel(label,opts){return `<div class="field"><label>${label}</label><select>${opts.map(o=>`<option>${o}</option>`).join("")}</select></div>`;}
+function range(label,min,max,val,unit){return `<div class="field"><label>${label}<span class="rangeval">${val}${unit||''}</span></label><input type="range" min="${min}" max="${max}" value="${val}" oninput="this.previousElementSibling.querySelector('.rangeval').textContent=this.value+'${unit||''}'"></div>`;}
+function toolParams(id){
+  switch(id){
+    case "platform_resize": case "slideshow": case "resize_image": return sel("Target platform",PLATFORMS)+sel("Reframe mode",["Fit (blur bars)","Fit (black bars)","Fill (crop)","Stretch"])+sel("Resolution",["Maximum (up to 4K)","Recommended","720p class"]);
+    case "convert_video": return sel("Output format",["MP4 (H.264)","MKV","WebM (VP9)","MOV","AVI","MP4 (H.265/HEVC)"])+sel("Quality",["High","Balanced","Small"]);
+    case "convert_audio": case "extract_audio": return sel("Output format",["MP3","M4A (AAC)","WAV","OGG Vorbis","Opus","FLAC","AIFF"]);
+    case "auto_captions": return sel("Caption style",STYLES)+sel("Speech language",["English","Spanish","French","German","Portuguese","Russian","Chinese","Hindi","Swahili"])+range("Words per caption",3,10,6)+sel("Position",["Bottom","Center","Top"]);
+    case "background_ai": return sel("Mode",["Blur background","Remove (solid color)","Replace with image/video","Green-screen key"])+range("Blur strength",4,40,18);
+    case "add_text": case "image_text": case "quote_video": return `<div class="field"><label>Your text or quote</label><textarea>MAKE IT VIRAL</textarea></div>`+sel("Font style",STYLES)+sel("Position",["Top","Center","Bottom"]);
+    case "trim_video": case "trim_audio": return range("Start (sec)",0,60,0,"s")+range("End (sec, 0 = to end)",0,60,0,"s");
+    case "join_videos": return sel("Transition",["Fade","Dissolve","Wipe left","Slide up","Circle open","Pixelize","Radial"])+range("Transition length",0.2,2,0.6,"s");
+    case "compress_video": return range("Target size (MB, 0 = auto)",0,500,0,"MB")+sel("Compression",["Light (CRF 23)","Medium (CRF 28)","Strong (CRF 32)"]);
+    case "voice_changer": case "video_voice_changer": return sel("Voice",VOICES);
+    case "audio_eq": case "video_eq": return range("Bass",-12,12,4,"dB")+range("Treble",-12,12,2,"dB")+range("Echo delay (0 = off)",0,1000,0,"ms")+range("Echo decay",0,0.9,0.35);
+    case "video_fade": case "audio_fade": return range("Fade in",0,10,1,"s")+range("Fade out",0,10,1.5,"s");
+    case "photo_effects": case "color_grade": return sel("Effect",LOOKS)+range("Brightness",-50,50,0)+range("Contrast",50,200,100)+range("Saturation",0,300,100);
+    case "speed_video": return range("Speed",0.25,4,2,"×");
+    case "video_volume": case "audio_volume": return range("Volume",0,4,1.5,"×");
+    case "split_video": return range("Number of parts",2,12,2);
+    case "extend_video": case "extend_audio": return range("Target duration",5,600,60,"s");
+    case "normalize_audio": return range("Target loudness",-24,-9,-14," LUFS");
+    case "overlay_media": return sel("Position",["Top left","Top right","Bottom left","Bottom right","Center"])+range("Overlay size",10,100,35,"%")+range("Opacity",10,100,100,"%");
+    case "audio_visualizer": return sel("Visualizer",["Spectrum bars","Wave line","Centered wave"])+sel("Platform",PLATFORMS);
+    case "slideshow": return sel("Platform",PLATFORMS)+range("Seconds per photo",1,10,3,"s")+sel("Transition",["Fade","Dissolve","Wipe left","Circle open","Pixelize"]);
+    default: return "";
+  }
+}
+function openTool(id){
+  const t=TOOLS.find(x=>x[0]===id);
+  const el=sheet(t[2],`<p class="muted" style="margin-bottom:14px">${t[3]} — runs fully offline on your device.</p>
+  <div class="pick" onclick="this.innerHTML='📎 sample_clip.mp4 · 12.0s · 1920×1080 ✓'">＋ Pick ${t[4]==="Audio"?"audio":t[4]==="Photos"?"photo":"video"} file(s)</div>
+  ${toolParams(id)}<div id="runarea"><button class="btn primary" onclick="runTool('${id}',this)">▶ Run ${t[2]}</button></div>
+  <div class="note">In the Android app this executes a real FFmpeg pipeline with live progress, cancel, gallery export and sharing.</div>`);
+}
+function runTool(id,btn){
+  const t=TOOLS.find(x=>x[0]===id);
+  const area=btn.closest("#runarea")||btn.parentElement;
+  const stages=["Preparing","Processing with FFmpeg","Finalizing"];let p=0,si=0;
+  area.innerHTML=`<div class="result"><div class="stage" id="st">Preparing</div><div class="bar"><i id="pb" style="width:2%"></i></div><div class="muted" style="margin-top:7px" id="pc">2%</div></div>`;
+  const job={title:t[2],stage:"Working",p:2,done:false};jobs.unshift(job);
+  const iv=setInterval(()=>{p+=3+Math.random()*7;if(p>=100){p=100;clearInterval(iv);job.done=true;
+    area.innerHTML=`<div class="result"><b>Done ✓</b><div class="muted" style="margin:7px 0 10px">${t[0]}_${Date.now()%100000}.mp4 · saved to gallery</div><div style="display:flex;gap:8px"><button class="btn small">Open</button><button class="btn small">Share</button></div></div>`;
+    if(tab==="home")render();return;}
+    si=Math.min(2,Math.floor(p/34));job.p=p;job.stage=stages[si];
+    const st=area.querySelector("#st"),pb=area.querySelector("#pb"),pc=area.querySelector("#pc");
+    if(st){st.textContent=stages[si];pb.style.width=p+"%";pc.textContent=Math.round(p)+"%";}
+  },180);
+}
+function openAi(id){
+  const a=AI.find(x=>x[0]===id);
+  const el=sheet(a[2],`<p class="muted" style="margin-bottom:14px">${a[3]}</p>
+  <div class="field"><label>Prompt</label><textarea placeholder="Describe what you want…"></textarea></div>
+  ${["image_audio_to_video","lip_sync","audio_to_video","audio_master","video_effects","outfit_change","screenshot_studio","translate_captions","restyle_captions"].includes(id)?`<div class="pick" onclick="this.innerHTML='📎 input_file ✓'">＋ Upload input</div>`:''}
+  ${["image_audio_to_video","prompt_to_video","text_to_video","audio_to_video"].includes(id)?sel("Platform",PLATFORMS)+toggleRow("Upscale to 4K on device","True 4K after generation",true):''}
+  ${id==="music_from_lyrics"?sel("Genre",["Afrobeat","Amapiano","Hip-Hop / Trap","Pop","R&B","Gospel","EDM","Acoustic","Instrumental"])+range("Duration",15,180,60,"s"):''}
+  ${id==="lyrics_studio"?sel("Genre",["Afrobeat","Amapiano","Hip-Hop","R&B","Pop","Gospel","Reggae","Drill"])+toggleRow("Also generate album cover","AI cover art",true):''}
+  ${id==="translate_captions"?sel("Target language",["Spanish","French","German","Portuguese","Swahili","Arabic","Hindi","Chinese","Japanese","Korean","Zulu","Chichewa"]):''}
+  ${id==="outfit_change"?sel("Apply to",["Whole video (AI video edit)","Single photo / frame"]):''}
+  <div id="runarea"><button class="btn cyan" onclick="runAi('${id}',this)">✨ Generate</button></div>
+  <div class="note">Real flow: upload → Supabase Edge Function → Replicate/OpenAI → poll → download → on-device finishing (mux audio, loudness, 4K upscale).</div>`);
+  el.querySelector(".pill").textContent="online";el.querySelector(".pill").style.background="rgba(34,211,238,.14)";el.querySelector(".pill").style.color="var(--cyan)";
+}
+function runAi(id,btn){
+  const a=AI.find(x=>x[0]===id);const area=btn.parentElement;
+  const stages=["Uploading inputs…","AI is generating… (Replicate)","Downloading result…","Finishing on device (4K / mux)…"];let p=0;
+  area.innerHTML=`<div class="result"><div class="stage" id="st">${stages[0]}</div><div class="bar"><i id="pb" style="width:2%"></i></div></div>`;
+  const job={title:a[2],stage:"Generating",p:2,done:false};aiJobs.unshift(job);
+  const iv=setInterval(()=>{p+=2+Math.random()*5;if(p>=100){clearInterval(iv);job.done=true;
+    area.innerHTML=`<div class="result"><b>Generated ✓</b><div class="muted" style="margin:7px 0 10px">${a[0]}_output.mp4 · 4K UHD · saved to gallery</div><div style="display:flex;gap:8px"><button class="btn small">Open</button><button class="btn small">Share</button></div></div>`;
+    if(tab==="ai")render();return;}
+    const si=Math.min(3,Math.floor(p/26));job.p=p;job.stage=stages[si];
+    const st=area.querySelector("#st");if(st){st.textContent=stages[si];area.querySelector("#pb").style.width=p+"%";}
+  },220);
+}
+function openEditor(){
+  const el=sheet("Timeline Editor",`
+  <div class="field"><label>Project name</label><input type="text" value="My Project"></div>
+  <div class="timeline"><div class="track v">🎬 clip_01.mp4 — 0:00 → 0:06</div><div class="track v" style="width:70%">🖼️ photo_02.jpg — 4s</div><div class="track a">🎵 afrobeat_track.mp3</div><div class="track t" style="width:55%">🔤 “MAKE IT VIRAL” — Beast Pop</div></div>
+  <h3 class="sec">Clips</h3>
+  <div class="timeline" id="clips">
+    <div class="clip"><span class="grip">⠿</span><b>1. clip_01.mp4</b><span class="muted">6.0s</span><button class="del" onclick="this.parentElement.remove()">✕</button></div>
+    <div class="clip"><span class="grip">⠿</span><b>2. photo_02.jpg</b><span class="muted">4.0s</span><button class="del" onclick="this.parentElement.remove()">✕</button></div>
+  </div>
+  <button class="btn small" style="width:100%;margin-bottom:14px" onclick="const c=document.createElement('div');c.className='clip';c.innerHTML='<span class=grip>⠿</span><b>3. new_clip.mp4</b><span class=muted>5.0s</span><button class=del onclick=this.parentElement.remove()>✕</button>';document.getElementById('clips').appendChild(c)">＋ Add clips or photos</button>
+  ${range("Trim start",0,10,0,"s")}${range("Speed",0.25,4,1,"×")}${range("Volume",0,2,1,"×")}${range("Fade in",0,5,0.5,"s")}${range("Fade out",0,5,0.5,"s")}
+  ${sel("Transition",["Hard cut","Fade","Dissolve","Wipe left","Circle open","Pixelize"])}${sel("Look",LOOKS)}
+  <h3 class="sec">Export</h3>${sel("Platform preset",PLATFORMS)}${sel("Reframe mode",["Fit (blur bars)","Fill (crop)","Stretch"])}
+  <div id="runarea"><button class="btn primary" onclick="runTool('join_videos',this)">▶ Export video</button></div>
+  <div class="note">The real editor renders per-clip normalization → concat/xfade → audio mix (adelay + amix) → drawtext overlays → PiP compositing, all on device.</div>`);
+  el.querySelector(".pill").textContent="offline";
+}
+renderNav();render();
+</script>
+</body>
+</html>

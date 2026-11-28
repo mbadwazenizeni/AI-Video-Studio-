@@ -1,0 +1,90 @@
+# Setup Guide
+
+## 1. Build the Android app
+
+Requirements: **Android Studio** (Ladybug or newer), JDK 17 (bundled with Studio), an **arm64** device or emulator running Android 8.0+ (API 26+).
+
+```bash
+git clone <this repo> && cd AI-Video-Studio-
+./gradlew assembleDebug     # or open the folder in Android Studio and press Run
+./gradlew test              # 24 JVM unit tests for the FFmpeg command engine
+```
+
+Notes:
+- First sync downloads Gradle 8.14.3, AGP 8.13.2, Kotlin 2.4.21 and the FFmpegKit AAR (~90 MB).
+- The maintained FFmpegKit free builds ship **arm64-v8a** native libs; the app filters ABIs accordingly (16 KB page-size ready for Google Play).
+- `ffmpegFlavor=gpl` (default) → x264/x265 + vidstab stabilization, app is GPL-3.0.
+  `ffmpegFlavor=lgpl` → MediaCodec hardware encoders, no GPL components.
+- Release builds: configure your own signing config; ProGuard rules are included.
+
+## 2. Supabase backend (already deployed)
+
+The connected project `lxhkkseiqfajcildpgmu` (eu-west-1) already has:
+
+| Resource | State |
+|---|---|
+| Migration `ai_video_studio_init` | Applied — profiles, projects, ai_jobs, templates, usage_events, RLS, triggers |
+| Storage buckets `media-uploads`, `ai-outputs` | Created, private, per-user folder policies |
+| Edge Function `ai-jobs` | ACTIVE, verify_jwt=true |
+| Edge Function `templates` | ACTIVE, verify_jwt=true |
+| Seed data | 10 viral templates across TikTok / Reels / Shorts / X / CapCut |
+
+The app ships with the project URL + **anon** key as defaults (public client credentials, protected by RLS). To point at a different project: app → Settings → Advanced backend settings, or edit `AppSettings.DEFAULT_SUPABASE_*`.
+
+To redeploy from source elsewhere:
+
+```bash
+supabase link --project-ref <ref>
+supabase db push                       # applies supabase/migrations/
+supabase functions deploy ai-jobs
+supabase functions deploy templates
+```
+
+## 3. Provider secrets (required for AI generation)
+
+Supabase Dashboard → **Edge Functions → Secrets** (or CLI):
+
+```bash
+supabase secrets set REPLICATE_API_TOKEN=r8_xxx        # required — one key powers everything
+supabase secrets set OPENAI_API_KEY=sk-xxx             # optional — faster/cheaper text tasks
+```
+
+Get a Replicate token at https://replicate.com/account/api-tokens. Without it, jobs fail fast with a clear "Backend not configured" message; offline tools are unaffected.
+
+### Model overrides (optional)
+
+Every model is swappable via secrets — no code changes:
+
+| Secret | Default | Used for |
+|---|---|---|
+| `TEXT_VIDEO_MODEL` | `minimax/video-01` | Prompt/script/audio → video |
+| `IMAGE_VIDEO_MODEL` | `wan-video/wan-2.2-i2v-fast` | Photo → video, avatar animation |
+| `LIPSYNC_MODEL` | `sync/lipsync-2` | Lip-sync |
+| `VIDEO_EDIT_MODEL` | `runwayml/gen4-aleph` | AI effects, video wardrobe change |
+| `IMAGE_EDIT_MODEL` | `black-forest-labs/flux-kontext-pro` | Screenshots, photo wardrobe |
+| `IMAGE_MODEL` | `black-forest-labs/flux-schnell` | Album covers |
+| `MUSIC_MODEL` | `ace-step/ace-step` | Lyrics → song with vocals |
+| `INSTRUMENTAL_MODEL` | `meta/musicgen` | Instrumentals |
+| `AUDIO_ENHANCE_MODEL` | `lucataco/resemble-enhance` | AI mastering |
+| `TTS_MODEL` | `minimax/speech-02-hd` | Script voiceovers |
+| `TEXT_MODEL` | `openai/gpt-4.1-mini` (Replicate-hosted) | Lyrics, translation, prompts, templates |
+| `OPENAI_MODEL` | `gpt-4o-mini` | Direct OpenAI text tasks when key present |
+
+## 4. Accounts & auth
+
+- In-app: **Settings → Create account** (email + password, Supabase Auth).
+- Email confirmation is ON by default in Supabase; users confirm via email then sign in. To auto-confirm during testing: Dashboard → Authentication → Providers → Email → disable "Confirm email" (or use the connector's `update_auth_config`).
+- All user data is isolated by Row-Level Security; storage paths are `<user-id>/<job>/…`.
+
+## 5. First-run checklist
+
+1. Install APK on an arm64 phone.
+2. Try an offline tool (e.g. Tools → Compress Video) — works with zero setup.
+3. Auto Captions downloads a ~40 MB Vosk model on first use (one time, then fully offline).
+4. Add `REPLICATE_API_TOKEN` secret → create an account in-app → AI Studio → Prompt → Video.
+
+## 6. Google Play notes
+
+- targetSdk 36, 16 KB-aligned native libs, adaptive icon, foreground-service type `dataSync` declared.
+- GPL build: publish under GPL-3.0 and provide source (this repo). For a closed-source build use `ffmpegFlavor=lgpl` and review `docs/ARCHITECTURE.md` codec notes.
+- Add your privacy policy (uploads go to your Supabase + Replicate/OpenAI), data-safety form, and account-deletion flow before production.
