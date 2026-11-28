@@ -97,9 +97,23 @@ object VideoCommands {
     }
 
     /** Join with xfade transitions + audio crossfades. */
-    fun joinWithTransitions(infos: List<MediaInfo>, output: String, w: Int, h: Int, fps: Int, transition: String, transLen: Double, gpl: Boolean): List<String> {
+    fun joinWithTransitions(
+        infos: List<MediaInfo>, output: String, w: Int, h: Int, fps: Int,
+        transition: String, transLen: Double, gpl: Boolean,
+    ): List<String> = joinWithTransitions(
+        infos, output, w, h, fps,
+        List((infos.size - 1).coerceAtLeast(0)) { transition },
+        List((infos.size - 1).coerceAtLeast(0)) { transLen },
+        gpl,
+    )
+
+    /** Joins normalized segments, respecting an independent transition and duration at each cut. */
+    fun joinWithTransitions(
+        infos: List<MediaInfo>, output: String, w: Int, h: Int, fps: Int,
+        transitions: List<String>, transitionLengths: List<Double>, gpl: Boolean,
+    ): List<String> {
         val n = infos.size
-        if (n < 2 || transition == "none") return join(infos, output, w, h, fps, gpl)
+        if (n < 2) return join(infos, output, w, h, fps, gpl)
         val args = mutableListOf("-y", "-hide_banner", "-nostdin")
         infos.forEach { args.addAll(listOf("-i", it.path)) }
         val fc = StringBuilder()
@@ -108,15 +122,25 @@ object VideoCommands {
             if (infos[i].hasAudio) fc.append("[$i:a]aformat=sample_rates=44100:channel_layouts=stereo,asettb=AVTB[a$i];")
             else fc.append("anullsrc=r=44100:cl=stereo,atrim=duration=${sec(infos[i].durationSec)}[a$i];")
         }
-        var offset = 0.0
+        var outputDuration = infos.first().durationSec
         var prevV = "v0"
         var prevA = "a0"
         for (i in 1 until n) {
-            offset += infos[i - 1].durationSec - transLen
-            if (offset < 0) offset = 0.0
+            val transition = transitions.getOrNull(i - 1) ?: "none"
+            val requestedLength = transitionLengths.getOrNull(i - 1) ?: 0.5
+            val maxLength = minOf(infos[i - 1].durationSec, infos[i].durationSec).coerceAtLeast(0.0)
+            val transLen = requestedLength.coerceIn(0.0, maxLength)
             val nv = "xv$i"; val na = "xa$i"
-            fc.append("[$prevV][v$i]xfade=transition=$transition:duration=${sec(transLen)}:offset=${sec(offset)}[$nv];")
-            fc.append("[$prevA][a$i]acrossfade=d=${sec(transLen)}:c1=tri:c2=tri[$na];")
+            if (transition == "none" || transLen <= 0.0) {
+                fc.append("[$prevV][v$i]concat=n=2:v=1:a=0[$nv];")
+                fc.append("[$prevA][a$i]concat=n=2:v=0:a=1[$na];")
+                outputDuration += infos[i].durationSec
+            } else {
+                val offset = (outputDuration - transLen).coerceAtLeast(0.0)
+                fc.append("[$prevV][v$i]xfade=transition=$transition:duration=${sec(transLen)}:offset=${sec(offset)}[$nv];")
+                fc.append("[$prevA][a$i]acrossfade=d=${sec(transLen)}:c1=tri:c2=tri[$na];")
+                outputDuration += infos[i].durationSec - transLen
+            }
             prevV = nv; prevA = na
         }
         args.addAll(listOf("-filter_complex", fc.toString(), "-map", "[$prevV]", "-map", "[$prevA]"))

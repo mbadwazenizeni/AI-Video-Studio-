@@ -98,12 +98,13 @@ object EditorRenderer {
         // 2 ── Join segments.
         val totalDur = segmentInfos.sumOf { it.durationSec }
         val joinedPath = "$workDir/joined.mp4"
-        val transitions = project.clips.drop(1).map { it.transitionIn }.filter { it != "none" }
+        val transitions = project.clips.drop(1).map { it.transitionIn }
+        val transitionLengths = project.clips.drop(1).map { it.transitionDurationSec }
         if (n == 1) {
             steps.add(CommandStep("Preparing timeline", listOf("-y", "-hide_banner", "-nostdin", "-i", segmentPaths[0], "-c", "copy", joinedPath), 0.02f))
-        } else if (transitions.isNotEmpty()) {
+        } else if (transitions.any { it != "none" }) {
             steps.add(CommandStep("Joining with transitions",
-                VideoCommands.joinWithTransitions(segmentInfos, joinedPath, w, h, fps, transitions.first(), 0.5, gpl), 0.12f))
+                VideoCommands.joinWithTransitions(segmentInfos, joinedPath, w, h, fps, transitions, transitionLengths, gpl), 0.12f))
         } else {
             val listFile = "$workDir/concat.txt"
             val listContent = segmentPaths.joinToString("\n") { FfmpegUtils.concatLine(it) }

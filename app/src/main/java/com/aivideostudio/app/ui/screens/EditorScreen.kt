@@ -543,6 +543,11 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                     ToolParam.Choice("transition", "Transition in", Transitions.ALL, clip.transitionIn),
                                     clip.transitionIn, { v -> vm.updateClip(clip.id) { it.copy(transitionIn = v) } },
                                 )
+                                if (clip.transitionIn != "none") {
+                                    LabeledSlider("Transition length", clip.transitionDurationSec.toFloat(), 0.1f, 2f, "s") { value ->
+                                        vm.updateClip(clip.id) { it.copy(transitionDurationSec = value.toDouble()) }
+                                    }
+                                }
                             }
                             ParamField(
                                 ToolParam.Choice("look", "Look", LookPresets.ALL.map { com.aivideostudio.app.core.model.ParamOption(it.id, it.label) }, clip.lookId),

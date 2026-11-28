@@ -124,6 +124,24 @@ class CommandBuilderTest {
         assertTrue(fc.contains("[xv2]"))
     }
 
+    @Test fun timelineTransitionsCanDifferPerBoundaryAndRespectHardCuts() {
+        val infos = listOf(
+            videoInfo.copy(path = "/a.mp4", durationSec = 10.0),
+            videoInfo.copy(path = "/b.mp4", durationSec = 8.0),
+            videoInfo.copy(path = "/c.mp4", durationSec = 6.0),
+            videoInfo.copy(path = "/d.mp4", durationSec = 5.0),
+        )
+        val args = VideoCommands.joinWithTransitions(
+            infos, "/out.mp4", 1280, 720, 30,
+            listOf("fade", "wipeleft", "none"), listOf(0.75, 1.25, 0.5), true,
+        )
+        val fc = args[args.indexOf("-filter_complex") + 1]
+        assertTrue(fc.contains("xfade=transition=fade:duration=0.750:offset=9.250"))
+        assertTrue(fc.contains("xfade=transition=wipeleft:duration=1.250:offset=16.000"))
+        assertTrue(fc.contains("[xv2][v3]concat=n=2:v=1:a=0[xv3]"))
+        assertTrue(fc.contains("[xa2][a3]concat=n=2:v=0:a=1[xa3]"))
+    }
+
     @Test fun slideshowXfadeOffsets() {
         val args = VideoCommands.slideshow(listOf("/a.jpg", "/b.jpg", "/c.jpg"), "/out.mp4", 3.0, "fade", 0.8, 1080, 1920, true, 30, true)
         val fc = args[args.indexOf("-filter_complex") + 1]

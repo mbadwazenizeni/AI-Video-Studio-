@@ -30,6 +30,7 @@ data class TimelineClip(
     val fadeIn: Float = 0f,
     val fadeOut: Float = 0f,
     val transitionIn: String = "none",
+    val transitionDurationSec: Double = 0.5,
     val lookId: String = "none",
 ) {
     val effectiveEnd: Double get() = if (trimEnd > 0) trimEnd else durationSec
