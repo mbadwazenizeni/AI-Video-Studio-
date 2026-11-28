@@ -575,12 +575,38 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
             }
             project.texts.forEach { text ->
                 Card(colors = CardDefaults.cardColors(containerColor = InkElevated), modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(text.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                            Text("${TextStyles.byId(text.styleId).label} · ${text.position}", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(text.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                Text("${TextStyles.byId(text.styleId).label} · ${text.position}", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                            }
+                            IconButton(onClick = { vm.removeText(text.id) }) { Icon(Icons.Outlined.Delete, contentDescription = "Remove", tint = Danger, modifier = Modifier.size(17.dp)) }
                         }
-                        IconButton(onClick = { vm.removeText(text.id) }) { Icon(Icons.Outlined.Delete, contentDescription = "Remove", tint = Danger, modifier = Modifier.size(17.dp)) }
+                        ParamField(
+                            ToolParam.Choice("style", "Style", TextStyles.ALL.map { com.aivideostudio.app.core.model.ParamOption(it.id, it.label) }, text.styleId),
+                            text.styleId, { value -> vm.updateText(text.id) { it.copy(styleId = value) } },
+                        )
+                        ParamField(
+                            ToolParam.Choice("position", "Position", listOf("top", "center", "bottom").map { com.aivideostudio.app.core.model.ParamOption(it, it.replaceFirstChar { c -> c.uppercase() }) }, text.position),
+                            text.position, { value -> vm.updateText(text.id) { it.copy(position = value) } },
+                        )
+                        val maxTime = totalDuration.toFloat().coerceAtLeast(0.1f)
+                        val maxStart = (maxTime - 0.1f).coerceAtLeast(0f)
+                        LabeledSlider("Start", text.startSec.toFloat(), 0f, maxStart, "s") { value ->
+                            vm.updateText(text.id) { current ->
+                                val start = value.toDouble()
+                                val end = if (current.endSec > 0.0 && current.endSec <= start) (start + 0.1).coerceAtMost(maxTime.toDouble()) else current.endSec
+                                current.copy(startSec = start, endSec = end)
+                            }
+                        }
+                        val displayedEnd = text.endSec.takeIf { it > text.startSec }?.toFloat() ?: maxTime
+                        LabeledSlider("End (0 = whole timeline)", displayedEnd, text.startSec.toFloat().coerceAtMost(maxTime), maxTime, "s") { value ->
+                            vm.updateText(text.id) { it.copy(endSec = if (value >= maxTime - 0.05f) 0.0 else value.toDouble()) }
+                        }
+                        LabeledSlider("Size", text.sizeFactor, 0.5f, 2f, "x") { value ->
+                            vm.updateText(text.id) { it.copy(sizeFactor = value) }
+                        }
                     }
                 }
             }
