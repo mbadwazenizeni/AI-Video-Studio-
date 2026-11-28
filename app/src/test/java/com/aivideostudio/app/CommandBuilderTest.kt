@@ -198,7 +198,7 @@ class CommandBuilderTest {
                 TimelineClip("c1", "/a.mp4", MediaKind.VIDEO, 10.0, 1.0, 6.0, 1f, 0.8f, 0.5f, 0.5f),
                 TimelineClip("c2", "/b.jpg", MediaKind.IMAGE, 0.0, 0.0, 0.0),
             ),
-            audioTracks = listOf(com.aivideostudio.app.core.model.TimelineAudio("t1", "/music.mp3", durationSec = 30.0, startSec = 0.0, volume = 0.6f, fadeIn = 1f, fadeOut = 2f)),
+            audioTracks = listOf(com.aivideostudio.app.core.model.TimelineAudio("t1", "/music.mp3", durationSec = 30.0, trimStart = 3.0, trimEnd = 20.0, startSec = 0.0, volume = 0.6f, fadeIn = 1f, fadeOut = 2f)),
             texts = listOf(com.aivideostudio.app.core.model.TimelineText("x1", "Hello", "viral_bold", 0.0, 0.0, "bottom")),
             platformId = "tiktok",
         )
@@ -206,7 +206,10 @@ class CommandBuilderTest {
         val plan = EditorRenderer.build(project, infos, "/tmp/work", "/out.mp4", "/fonts", { it?.let { f -> "/fonts/$f" } }, true)
         assertTrue(plan.steps.any { it.label.startsWith("Rendering clip 1") })
         assertTrue(plan.steps.any { it.label == "Joining with transitions" || it.label == "Joining clips" })
-        assertTrue(plan.steps.any { it.label == "Mixing audio tracks" })
+        val audioMix = plan.steps.first { it.label == "Mixing audio tracks" }
+        val audioFilter = audioMix.args[audioMix.args.indexOf("-filter_complex") + 1]
+        assertTrue(audioFilter.contains("[1:a]atrim=start=3.000:end=20.000,asetpts=PTS-STARTPTS"))
+        assertTrue(audioFilter.contains("afade=t=out:st=15.000:d=2.000"))
         assertTrue(plan.steps.any { it.label == "Burning text overlays" })
         assertTrue(plan.steps.any { it.args.firstOrNull() == "__WRITE_FILE__" })
         assertEquals("/out.mp4", plan.outputPath)
@@ -217,6 +220,8 @@ class CommandBuilderTest {
         assertTrue(args.contains("-filter_complex"))
         assertTrue(args.any { it.contains("showwavespic=s=1200x96") })
         assertTrue(args.containsAll(listOf("-frames:v", "1", "/cache/waveform.png")))
+        val trimmed = WaveformCommand.build("/music.mp3", "/trimmed.png", startSec = 2.0, durationSec = 5.0)
+        assertTrue(trimmed[trimmed.indexOf("-filter_complex") + 1].contains("atrim=start=2.000:duration=5.000"))
     }
 
     @Test fun editorPreviewIsCappedForQuickDraftPlayback() {

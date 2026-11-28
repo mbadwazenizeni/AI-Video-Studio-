@@ -559,6 +559,31 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                             Text(track.name.ifBlank { File(track.path).name }, Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                             IconButton(onClick = { vm.removeAudio(track.id) }) { Icon(Icons.Outlined.Delete, contentDescription = "Remove", tint = Danger, modifier = Modifier.size(17.dp)) }
                         }
+                        if (track.durationSec > 0.0) {
+                            Text("Trim · drag either handle", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                            val duration = track.durationSec.toFloat()
+                            val minimumGap = minOf(0.1f, duration)
+                            val start = track.trimStart.toFloat().coerceIn(0f, (duration - minimumGap).coerceAtLeast(0f))
+                            val end = track.effectiveEnd.toFloat().coerceIn((start + minimumGap).coerceAtMost(duration), duration)
+                            RangeSlider(
+                                value = start..end,
+                                valueRange = 0f..duration,
+                                onValueChange = { range ->
+                                    val trimStart = range.start.coerceIn(0f, (duration - minimumGap).coerceAtLeast(0f))
+                                    val trimEnd = range.endInclusive.coerceIn((trimStart + minimumGap).coerceAtMost(duration), duration)
+                                    vm.updateAudio(track.id) { current ->
+                                        current.copy(
+                                            trimStart = trimStart.toDouble(),
+                                            trimEnd = if (trimEnd >= duration - 0.05f) 0.0 else trimEnd.toDouble(),
+                                        )
+                                    }
+                                },
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("In ${"%.1f".format(track.trimStart)}s", color = Cyan, style = MaterialTheme.typography.labelMedium)
+                                Text("Out ${"%.1f".format(track.effectiveEnd)}s", color = Cyan, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                         LabeledSlider("Start at", track.startSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s") { v -> vm.updateAudio(track.id) { it.copy(startSec = v.toDouble()) } }
                         LabeledSlider("Volume", track.volume, 0f, 2f, "x") { v -> vm.updateAudio(track.id) { it.copy(volume = v) } }
                         LabeledSlider("Fade in", track.fadeIn, 0f, 8f, "s") { v -> vm.updateAudio(track.id) { it.copy(fadeIn = v) } }

@@ -16,11 +16,16 @@ import java.security.MessageDigest
 object WaveformRepository {
     private val generationMutex = Mutex()
 
-    suspend fun imageFor(context: Context, audioPath: String): File? = withContext(Dispatchers.IO) {
+    suspend fun imageFor(
+        context: Context,
+        audioPath: String,
+        startSec: Double = 0.0,
+        durationSec: Double? = null,
+    ): File? = withContext(Dispatchers.IO) {
         val source = File(audioPath)
         if (!source.isFile) return@withContext null
         val cacheDir = File(context.cacheDir, "audio-waveforms").apply { mkdirs() }
-        val cacheKey = sha256("${source.canonicalPath}:${source.length()}:${source.lastModified()}")
+        val cacheKey = sha256("${source.canonicalPath}:${source.length()}:${source.lastModified()}:$startSec:$durationSec")
         val output = File(cacheDir, "$cacheKey.png")
         if (output.isFile && output.length() > 0) return@withContext output
 
@@ -28,7 +33,12 @@ object WaveformRepository {
             if (output.isFile && output.length() > 0) return@withLock output
             val temporary = File(cacheDir, "$cacheKey.tmp.png")
             runCatching {
-                val args = WaveformCommand.build(source.absolutePath, temporary.absolutePath)
+                val args = WaveformCommand.build(
+                    source.absolutePath,
+                    temporary.absolutePath,
+                    startSec = startSec,
+                    durationSec = durationSec,
+                )
                 val session = FFmpegKit.execute(FfmpegUtils.commandString(args))
                 if (!ReturnCode.isSuccess(session.returnCode) || !temporary.isFile || temporary.length() == 0L) {
                     temporary.delete()
