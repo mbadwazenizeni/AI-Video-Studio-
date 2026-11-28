@@ -55,19 +55,45 @@ supabase functions deploy templates
 Supabase Dashboard → **Edge Functions → Secrets** (or CLI):
 
 ```bash
-supabase secrets set REPLICATE_API_TOKEN=r8_xxx        # required — one key powers everything
-supabase secrets set OPENAI_API_KEY=sk-xxx             # optional — faster/cheaper text tasks
+supabase secrets set GROQ_API_KEY=gsk_xxx              # optional — free-tier text tasks (tried first)
+supabase secrets set GEMINI_API_KEY=xxx                # optional — free-tier text fallback
+supabase secrets set LUMA_API_KEY=luma-api-xxx         # optional — video + image generation (preferred)
+supabase secrets set REPLICATE_API_TOKEN=r8_xxx        # image/video/audio fallback; lipsync/TTS/music
+supabase secrets set OPENAI_API_KEY=sk-xxx             # optional — text fallback
 ```
 
-Get a Replicate token at https://replicate.com/account/api-tokens. Without it, jobs fail fast with a clear "Backend not configured" message; offline tools are unaffected.
+Get a Replicate token at https://replicate.com/account/api-tokens, a free Groq
+key at https://console.groq.com/keys, a Gemini key at https://aistudio.google.com/apikey,
+and a Luma key at https://platform.lumalabs.ai (API Keys). Without a media provider
+(Luma or Replicate), media jobs fail fast with a clear message; offline tools are
+unaffected.
 
-> **Billing:** both provider accounts must have active credit. A live smoke test
-> confirmed the keys authenticate, but generation returned **OpenAI "no credits
-> remaining"** and **Replicate 402 "Insufficient credit"**. Add credit at
-> [platform.openai.com/settings/organization/billing](https://platform.openai.com/settings/organization/billing/)
-> and [replicate.com/account/billing](https://replicate.com/account/billing).
-> The edge function surfaces these provider errors verbatim on the job, so the app
-> shows a clear message rather than failing silently.
+> **Text tasks** (lyrics, caption translation/restyling, prompt enhancement, viral
+> templates) use the first configured provider that succeeds: **Groq → Gemini →
+> OpenAI → Replicate**. Groq's free tier means these work even with no
+> OpenAI/Replicate credit. A live smoke test generated full lyrics through Groq
+> end-to-end. Gemini is a secondary fallback; note its free tier covers text only
+> (image/music/voice generation on Gemini requires billing).
+>
+> **Video + image generation (Luma):** when `LUMA_API_KEY` is set, video
+> (prompt/script/audio/photo → video) and image (album covers, screenshot
+> restyling, photo edits) jobs route to the **Luma Agents API**
+> (`https://agents.lumalabs.ai/v1`, models `ray-3.2` for video and `uni-1` for
+> images) ahead of Replicate. Keys with the `luma-api-` prefix belong to this
+> Agents API — not the older Dream Machine host. Luma is **pay-as-you-go**: a live
+> test confirmed the key authenticates, but the account balance was **0 credits**,
+> so generation is rejected with a clear "add funds" message (nothing is charged
+> on a rejected submit). Add credits at
+> [platform.lumalabs.ai](https://platform.lumalabs.ai) to enable generation.
+>
+> **Billing for media fallback:** without Luma, image/video/audio generation needs
+> Replicate credit. A live smoke test confirmed the Replicate key authenticates but
+> returned **402 "Insufficient credit"**. Add credit at
+> [replicate.com/account/billing](https://replicate.com/account/billing).
+> Lip-sync, voiceover (TTS) and music always use Replicate (Luma has no equivalent);
+> if the voiceover provider is unavailable, script→video still delivers the video
+> without narration. The edge function surfaces provider errors verbatim on the
+> job, so the app shows a clear message rather than failing silently.
 
 ### Model overrides (optional)
 
@@ -99,7 +125,7 @@ Every model is swappable via secrets — no code changes:
 1. Install APK on an arm64 phone.
 2. Try an offline tool (e.g. Tools → Compress Video) — works with zero setup.
 3. Auto Captions downloads a ~40 MB Vosk model on first use (one time, then fully offline).
-4. Add `REPLICATE_API_TOKEN` secret → create an account in-app → AI Studio → Prompt → Video.
+4. Add `LUMA_API_KEY` (with credits) or `REPLICATE_API_TOKEN` secret → create an account in-app → AI Studio → Prompt → Video.
 
 ## 6. Google Play notes
 
