@@ -5,6 +5,7 @@
 //
 // Secrets (Supabase Dashboard → Edge Functions → Secrets):
 //   GROQ_API_KEY          (optional — free-tier text tasks; tried first)
+//   GEMINI_API_KEY        (optional — free-tier text fallback)
 //   REPLICATE_API_TOKEN   (required for image/video/audio generation)
 //   OPENAI_API_KEY        (optional — text fallback)
 //   *_MODEL               (optional overrides, see MODELS below)
@@ -93,6 +94,27 @@ async function chatCompletion(url: string, key: string, model: string, system: s
   return data.choices?.[0]?.message?.content ?? "";
 }
 
+/** Google Gemini generateContent — free-tier text fallback. */
+async function geminiText(system: string, user: string): Promise<string> {
+  const key = Deno.env.get("GEMINI_API_KEY")!;
+  const model = Deno.env.get("GEMINI_MODEL") ?? "gemini-flash-latest";
+  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: system }] },
+      contents: [{ parts: [{ text: user }] }],
+      generationConfig: { temperature: 0.8, maxOutputTokens: 8192, thinkingConfig: { thinkingBudget: 0 } },
+    }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error?.message ?? res.statusText);
+  const parts = data.candidates?.[0]?.content?.parts ?? [];
+  // deno-lint-ignore no-explicit-any
+  return parts.filter((p: any) => !p.thought).map((p: any) => p.text ?? "").join("");
+}
+
 async function replicateText(system: string, user: string): Promise<string> {
   const res = await fetch(`https://api.replicate.com/v1/models/${MODELS.text}/predictions`, {
     method: "POST",
@@ -118,8 +140,9 @@ async function replicateText(system: string, user: string): Promise<string> {
 
 /**
  * Text generation with automatic provider fallback.
- * Priority: Groq (free tier) → OpenAI → Replicate. The first configured
- * provider that succeeds wins; model overrides via GROQ_MODEL / OPENAI_MODEL.
+ * Priority: Groq (free tier) → Gemini (free tier) → OpenAI → Replicate. The first
+ * configured provider that succeeds wins; model overrides via GROQ_MODEL /
+ * GEMINI_MODEL / OPENAI_MODEL.
  */
 async function generateText(system: string, user: string): Promise<string> {
   const errors: string[] = [];
@@ -134,6 +157,11 @@ async function generateText(system: string, user: string): Promise<string> {
         user,
       );
     } catch (e) { errors.push(`Groq: ${(e as Error).message}`); }
+  }
+  const geminiKey = Deno.env.get("GEMINI_API_KEY");
+  if (geminiKey) {
+    try { return await geminiText(system, user); }
+    catch (e) { errors.push(`Gemini: ${(e as Error).message}`); }
   }
   const openaiKey = Deno.env.get("OPENAI_API_KEY");
   if (openaiKey) {

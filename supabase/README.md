@@ -18,13 +18,15 @@ Deployed to project `lxhkkseiqfajcildpgmu` (eu-west-1):
 supabase secrets set REPLICATE_API_TOKEN=r8_xxx
 # optional:
 supabase secrets set GROQ_API_KEY=gsk_xxx      # free-tier text tasks (tried first)
+supabase secrets set GEMINI_API_KEY=xxx        # free-tier text fallback
 supabase secrets set OPENAI_API_KEY=sk-xxx     # text fallback
 ```
 
 Or: Supabase Dashboard → Edge Functions → Secrets.
 
 **Text tasks** (lyrics, captions, prompt enhancement, templates) fall back across
-**Groq → OpenAI → Replicate**, so they work on Groq's free tier with no paid credit.
+**Groq → Gemini → OpenAI → Replicate**, so they work on Groq's free tier with no paid
+credit. Gemini's free tier covers text only; its image/music/voice models need billing.
 **Media generation** (image/video/audio) still needs Replicate credit — a live smoke
 test verified the key authenticates but returned Replicate 402 "Insufficient credit".
 Add billing credit before generating media.

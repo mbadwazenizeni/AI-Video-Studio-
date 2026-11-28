@@ -75,7 +75,7 @@ Every item from the spec, plus the ones that were missing:
 - Migration `ai_video_studio_init` (tables, RLS, buckets, 10 seeded viral templates)
 - Edge Functions `ai-jobs` and `templates` (ACTIVE, JWT-verified)
 
-**Secrets to add:** Supabase Dashboard → Edge Functions → Secrets → `REPLICATE_API_TOKEN` (from replicate.com/account/api-tokens) for image/video/audio generation. Optional: `GROQ_API_KEY` (free tier from console.groq.com/keys) powers text tasks — lyrics, captions, prompt enhancement, templates — with no paid credit; `OPENAI_API_KEY` is a text fallback. See [docs/SETUP.md](docs/SETUP.md).
+**Secrets to add:** Supabase Dashboard → Edge Functions → Secrets → `REPLICATE_API_TOKEN` (from replicate.com/account/api-tokens) for image/video/audio generation. Optional: `GROQ_API_KEY` (free tier from console.groq.com/keys) powers text tasks — lyrics, captions, prompt enhancement, templates — with no paid credit; `GEMINI_API_KEY` (aistudio.google.com/apikey) and `OPENAI_API_KEY` are text fallbacks. See [docs/SETUP.md](docs/SETUP.md).
 
 ## Repo layout
 

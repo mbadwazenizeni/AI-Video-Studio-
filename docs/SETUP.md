@@ -56,18 +56,22 @@ Supabase Dashboard → **Edge Functions → Secrets** (or CLI):
 
 ```bash
 supabase secrets set GROQ_API_KEY=gsk_xxx              # optional — free-tier text tasks (tried first)
+supabase secrets set GEMINI_API_KEY=xxx                # optional — free-tier text fallback
 supabase secrets set REPLICATE_API_TOKEN=r8_xxx        # required for image/video/audio generation
 supabase secrets set OPENAI_API_KEY=sk-xxx             # optional — text fallback
 ```
 
-Get a Replicate token at https://replicate.com/account/api-tokens and a free Groq
-key at https://console.groq.com/keys. Without a Replicate token, media jobs fail
-fast with a clear "Backend not configured" message; offline tools are unaffected.
+Get a Replicate token at https://replicate.com/account/api-tokens, a free Groq
+key at https://console.groq.com/keys, and a Gemini key at https://aistudio.google.com/apikey.
+Without a Replicate token, media jobs fail fast with a clear "Backend not
+configured" message; offline tools are unaffected.
 
 > **Text tasks** (lyrics, caption translation/restyling, prompt enhancement, viral
-> templates) use the first configured provider that succeeds: **Groq → OpenAI →
-> Replicate**. Groq's free tier means these work even with no OpenAI/Replicate
-> credit. A live smoke test generated full lyrics through Groq end-to-end.
+> templates) use the first configured provider that succeeds: **Groq → Gemini →
+> OpenAI → Replicate**. Groq's free tier means these work even with no
+> OpenAI/Replicate credit. A live smoke test generated full lyrics through Groq
+> end-to-end. Gemini is a secondary fallback; note its free tier covers text only
+> (image/music/voice generation on Gemini requires billing).
 >
 > **Billing for media:** image/video/audio generation still needs Replicate credit
 > (and OpenAI credit if you use it for text). A live smoke test confirmed the keys
