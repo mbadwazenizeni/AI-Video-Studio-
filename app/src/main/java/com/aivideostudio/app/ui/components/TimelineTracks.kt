@@ -53,6 +53,7 @@ import kotlin.math.roundToInt
 fun TimelineTracks(
     project: Project,
     selectedClipIndex: Int,
+    pixelsPerSecond: Float,
     onSelectClip: (Int) -> Unit,
     onMoveClip: (Int, Int) -> Unit,
     onMoveAudio: (String, Double) -> Unit,
@@ -60,7 +61,6 @@ fun TimelineTracks(
     onMoveOverlay: (String, Double, Double) -> Unit,
 ) {
     val duration = project.clips.sumOf { it.effectiveDuration }.coerceAtLeast(1.0)
-    val pixelsPerSecond = 48f
     val timelineWidth = (duration.toFloat() * pixelsPerSecond).dp
     val density = LocalDensity.current
     val rulerStep = when {
