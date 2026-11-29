@@ -107,4 +107,5 @@ dependencies {
     implementation(libs.ktor.client.okhttp)
 
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }

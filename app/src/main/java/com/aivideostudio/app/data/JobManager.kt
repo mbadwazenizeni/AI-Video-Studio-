@@ -9,10 +9,12 @@ import com.aivideostudio.app.core.engine.ImageCommands
 import com.aivideostudio.app.core.engine.TextCommands
 import com.aivideostudio.app.core.engine.VideoCommands
 import com.aivideostudio.app.core.model.CaptionCue
+import com.aivideostudio.app.core.model.JobCancellation
 import com.aivideostudio.app.core.model.JobStatus
 import com.aivideostudio.app.core.model.MediaJob
 import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.PlatformPreset
+import com.aivideostudio.app.core.model.ProjectJobSnapshot
 import com.aivideostudio.app.core.model.TextStyles
 import com.aivideostudio.app.core.model.TimelineTiming
 import com.aivideostudio.app.core.model.ToolCatalog
@@ -49,6 +51,10 @@ object JobManager {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val queue = Channel<String>(Channel.UNLIMITED)
     private val running = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+
+    /** The job currently being processed; only it owns the active FFmpeg session. */
+    @Volatile
+    private var activeJobId: String? = null
     private val json = Json { ignoreUnknownKeys = true }
     private val historyFile by lazy { File(context.filesDir, "jobs_history.json") }
 
@@ -70,10 +76,12 @@ object JobManager {
         scope.launch { settings.settings.collect { autoGallery = it.autoSaveToGallery } }
         scope.launch {
             for (id in queue) {
+                activeJobId = id
                 val work = launch { processJob(id) }
                 running[id] = work
                 work.join()
                 running.remove(id)
+                activeJobId = null
             }
         }
     }
@@ -105,6 +113,7 @@ object JobManager {
             title = project.name,
             inputPaths = project.clips.map { it.path },
             params = mapOf("projectId" to project.id),
+            projectSnapshot = ProjectJobSnapshot.encode(project),
             createdAt = System.currentTimeMillis(),
         )
         _jobs.value = listOf(job) + _jobs.value
@@ -122,6 +131,7 @@ object JobManager {
             title = "${project.name} preview",
             inputPaths = project.clips.map { it.path },
             params = mapOf("projectId" to project.id),
+            projectSnapshot = ProjectJobSnapshot.encode(project),
             createdAt = System.currentTimeMillis(),
         )
         _jobs.value = listOf(job) + _jobs.value
@@ -134,8 +144,12 @@ object JobManager {
     fun cancel(jobId: String) {
         val job = _jobs.value.firstOrNull { it.id == jobId } ?: return
         if (job.status.isTerminal) return
+        // Cancel only this job's coroutine. The shared FFmpeg session belongs to the active
+        // job alone — cancelling a queued job must not interrupt the running render.
         running[jobId]?.cancel()
-        FFmpegRunner.cancelCurrent()
+        if (JobCancellation.shouldCancelActiveSession(jobId, activeJobId, job.status)) {
+            FFmpegRunner.cancelCurrent()
+        }
         update(jobId) { it.copy(status = JobStatus.CANCELLED, finishedAt = System.currentTimeMillis()) }
     }
 
@@ -150,7 +164,14 @@ object JobManager {
     }
 
     private fun persist() {
-        runCatching { historyFile.writeText(json.encodeToString(_jobs.value.take(60))) }
+        runCatching {
+            // Drop bulky project snapshots from finished jobs so history stays lean; queued
+            // and running jobs keep theirs so a restart can still resolve the render.
+            val lean = _jobs.value.take(60).map {
+                if (it.status.isTerminal) it.copy(projectSnapshot = null) else it
+            }
+            historyFile.writeText(json.encodeToString(lean))
+        }
     }
 
     // ── Processing ─────────────────────────────────────────────────────────
@@ -170,7 +191,11 @@ object JobManager {
             val outputs = when (job.toolId) {
                 "project_export", "project_preview" -> {
                     val projectId = job.params["projectId"] ?: error("Missing project")
-                    val project = com.aivideostudio.app.AppGraph.projectStore.byId(projectId) ?: error("Project not found")
+                    // Render the enqueue-time snapshot so edits made while the job was queued
+                    // or running cannot change the output. Fall back to the live store only
+                    // for jobs queued by older builds that carry no snapshot.
+                    val live = com.aivideostudio.app.AppGraph.projectStore.byId(projectId)
+                    val project = ProjectJobSnapshot.resolve(job.projectSnapshot, live) ?: error("Project not found")
                     val allPaths = (project.clips.map { it.path } + project.overlays.map { it.path }).distinct()
                     val infoMap = allPaths.associateWith { MediaProbe.probe(it) }
                     val plan = com.aivideostudio.app.core.engine.EditorRenderer.build(

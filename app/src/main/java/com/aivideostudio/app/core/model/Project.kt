@@ -15,6 +15,7 @@ data class Project(
     val fitMode: String = "FIT_PAD",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
+    val schemaVersion: Int = CURRENT_PROJECT_SCHEMA_VERSION,
 )
 
 @Serializable

@@ -57,6 +57,7 @@ import java.util.Locale
 @Composable
 fun ProjectsScreen(navController: NavHostController) {
     val projects by AppGraph.projectStore.projects.collectAsStateWithLifecycle()
+    val loadError by AppGraph.projectStore.loadError.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     var pendingDelete by remember { mutableStateOf<com.aivideostudio.app.core.model.Project?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -131,6 +132,14 @@ fun ProjectsScreen(navController: NavHostController) {
             title = { Text("Project action failed") },
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { errorMessage = null }) { Text("OK") } },
+        )
+    }
+    loadError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { AppGraph.projectStore.clearLoadError() },
+            title = { Text("Projects recovery") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { AppGraph.projectStore.clearLoadError() }) { Text("OK") } },
         )
     }
 }
