@@ -92,13 +92,19 @@ object FfmpegUtils {
     }
 
     fun parseTimestamp(raw: String): Double {
-        val clean = raw.trim().replace(',', '.')
-        val parts = clean.split(':')
-        return when (parts.size) {
-            3 -> parts[0].toDouble() * 3600 + parts[1].toDouble() * 60 + parts[2].toDouble()
-            2 -> parts[0].toDouble() * 60 + parts[1].toDouble()
-            else -> clean.toDoubleOrNull() ?: 0.0
-        }
+        val parts = raw.trim().replace(',', '.').split(':')
+        require(parts.size == 2 || parts.size == 3) { "Invalid subtitle timestamp: $raw" }
+        val seconds = parts.last().toDoubleOrNull()
+            ?: throw IllegalArgumentException("Invalid subtitle timestamp: $raw")
+        require(seconds.isFinite() && seconds >= 0.0 && seconds < 60.0) { "Invalid subtitle timestamp: $raw" }
+        val minutes = parts[parts.lastIndex - 1].toLongOrNull()
+            ?.takeIf { it >= 0 && (parts.size == 2 || it < 60) }
+            ?: throw IllegalArgumentException("Invalid subtitle timestamp: $raw")
+        val hours = if (parts.size == 3) {
+            parts[0].toLongOrNull()?.takeIf { it >= 0 }
+                ?: throw IllegalArgumentException("Invalid subtitle timestamp: $raw")
+        } else 0L
+        return hours * 3600.0 + minutes * 60.0 + seconds
     }
 
     /** Position expressions for overlay/drawtext. */

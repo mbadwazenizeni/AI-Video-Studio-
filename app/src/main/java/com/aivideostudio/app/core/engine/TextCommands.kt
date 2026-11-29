@@ -57,6 +57,7 @@ object TextCommands {
             if (times.size != 2) continue
             val start = runCatching { FfmpegUtils.parseTimestamp(times[0]) }.getOrNull() ?: continue
             val end = runCatching { FfmpegUtils.parseTimestamp(times[1].trim().split(" ").first()) }.getOrNull() ?: continue
+            if (end <= start) continue
             val text = lines.drop(timeLineIdx + 1).joinToString("\n")
             cues.add(CaptionCue(index++, start, end, text))
         }
