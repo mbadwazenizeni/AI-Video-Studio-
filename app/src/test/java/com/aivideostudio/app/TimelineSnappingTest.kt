@@ -20,7 +20,8 @@ class TimelineSnappingTest {
     }
 
     @Test fun picksClosestOfSeveralTargets() {
-        assertEquals(5.0, TimelineSnapping.snap(5.2, listOf(5.0, 5.3), 0.5), 1e-9)
+        // 5.2 is 0.1 from 5.3 and 0.2 from 5.0 → snaps to 5.3.
+        assertEquals(5.3, TimelineSnapping.snap(5.2, listOf(5.0, 5.3), 0.5), 1e-9)
     }
 
     @Test fun emptyTargetsReturnsOriginal() {
