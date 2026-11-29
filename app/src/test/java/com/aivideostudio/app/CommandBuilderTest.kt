@@ -16,6 +16,7 @@ import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.Project
 import com.aivideostudio.app.core.model.TextStyles
 import com.aivideostudio.app.core.model.TimelineClip
+import com.aivideostudio.app.core.model.TimelineText
 import com.aivideostudio.app.core.model.TimelineTiming
 import com.aivideostudio.app.core.model.ToolCatalog
 import org.junit.Assert.assertEquals
@@ -60,6 +61,27 @@ class CommandBuilderTest {
         val rewritten = TextCommands.toSrt(cues)
         assertEquals(2, TextCommands.parseSrt(rewritten).size)
         assertTrue(TextCommands.toVtt(cues).startsWith("WEBVTT"))
+    }
+
+    @Test fun timelineCaptionExportsSortFilterAndClipCuesToTimelineDuration() {
+        val cues = TextCommands.timelineTextsToCues(
+            listOf(
+                TimelineText("late", "Late", startSec = 4.5, endSec = 9.0),
+                TimelineText("blank", "  ", startSec = 1.0, endSec = 2.0),
+                TimelineText("whole", "Whole timeline", startSec = 2.0, endSec = 0.0),
+                TimelineText("early", "Early", startSec = -2.0, endSec = 1.0),
+            ),
+            durationSec = 5.0,
+        )
+        assertEquals(listOf(1, 2, 3), cues.map { it.index })
+        assertEquals(listOf("Early", "Whole timeline", "Late"), cues.map { it.text })
+        assertEquals(0.0, cues[0].startSec, 0.001)
+        assertEquals(5.0, cues[1].endSec, 0.001)
+        assertEquals(5.0, cues[2].endSec, 0.001)
+        val vtt = TextCommands.toVtt(cues)
+        assertTrue(vtt.startsWith("WEBVTT\n\n"))
+        assertTrue(vtt.contains("00:00:00.000 --> 00:00:01.000"))
+        assertTrue(TextCommands.timelineTextsToCues(cues.map { TimelineText(it.index.toString(), it.text) }, 0.0).isEmpty())
     }
 
     @Test fun assGenerationIncludesStyleAndAnimation() {
