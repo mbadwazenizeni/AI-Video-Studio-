@@ -255,15 +255,30 @@ object EditorRenderer {
                 val animatedY = KeyframeInterpolator.isAnimated(ov.keyframes, KeyframeProperty.Y)
                 val animatedOpacity = KeyframeInterpolator.isAnimated(ov.keyframes, KeyframeProperty.OPACITY)
                 val (staticX, staticY) = FfmpegUtils.overlayXY(ov.position)
-                val xExpr = if (animatedX) keyframeExpr(ov, KeyframeProperty.X, w.toDouble(), h.toDouble()) else staticX
-                val yExpr = if (animatedY) keyframeExpr(ov, KeyframeProperty.Y, w.toDouble(), h.toDouble()) else staticY
+                // Free-transform position centers the overlay at normalized (x, y).
+                val xExpr = when {
+                    animatedX -> keyframeExpr(ov, KeyframeProperty.X, w.toDouble(), h.toDouble())
+                    ov.hasFreePosition -> "${FfmpegUtils.num(ov.x)}*W-w/2"
+                    else -> staticX
+                }
+                val yExpr = when {
+                    animatedY -> keyframeExpr(ov, KeyframeProperty.Y, w.toDouble(), h.toDouble())
+                    ov.hasFreePosition -> "${FfmpegUtils.num(ov.y)}*H-h/2"
+                    else -> staticY
+                }
+                val ovChain = mutableListOf("scale=$ow:-1", "format=rgba")
+                if (ov.rotation != 0f) {
+                    val rad = String.format(java.util.Locale.US, "%.6f", -ov.rotation * kotlin.math.PI / 180.0)
+                    ovChain.add("rotate=$rad:fillcolor=black@0:ow=rotw(iw):oh=roth(ih)")
+                }
                 if (animatedOpacity) {
                     // Per-time alpha via geq (slower, but exact); static opacity uses colorchannelmixer.
                     val alphaExpr = keyframeExpr(ov, KeyframeProperty.OPACITY, w.toDouble(), h.toDouble())
-                    fc.append("[${k + 1}:v]scale=$ow:-1,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*($alphaExpr)'[ov$k];")
+                    ovChain.add("geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*($alphaExpr)'")
                 } else {
-                    fc.append("[${k + 1}:v]scale=$ow:-1,format=rgba,colorchannelmixer=aa=${FfmpegUtils.num(ov.opacity)}[ov$k];")
+                    ovChain.add("colorchannelmixer=aa=${FfmpegUtils.num(ov.opacity)}")
                 }
+                fc.append("[${k + 1}:v]").append(ovChain.joinToString(",")).append("[ov$k];")
                 fc.append("[$prev][ov$k]overlay=x='$xExpr':y='$yExpr':enable='between(t,${FfmpegUtils.sec(ov.startSec)},${FfmpegUtils.sec(end)})':eof_action=pass[vx$k];")
                 prev = "vx$k"
             }
