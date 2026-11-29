@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import coil.compose.AsyncImage
 import com.aivideostudio.app.AppGraph
 import com.aivideostudio.app.core.engine.FfmpegUtils
 import com.aivideostudio.app.core.engine.TextCommands
@@ -80,6 +82,8 @@ import com.aivideostudio.app.core.model.KeyframeProperty
 import com.aivideostudio.app.core.model.KeyframeTrack
 import com.aivideostudio.app.core.model.LookPresets
 import com.aivideostudio.app.core.model.MediaKind
+import com.aivideostudio.app.core.model.Sticker
+import com.aivideostudio.app.core.model.StickerCatalog
 import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.Project
 import com.aivideostudio.app.core.model.TextAnimation
@@ -416,6 +420,19 @@ class EditorViewModel : ViewModel() {
                 mutate { it.copy(overlays = it.overlays + TimelineOverlay(UUID.randomUUID().toString(), path, kind)) }
             } catch (error: Exception) {
                 errorMessage = error.message?.take(240) ?: "Could not import the overlay."
+            }
+        }
+    }
+
+    /** Copy a bundled sticker into the workspace and add it as an image overlay. */
+    fun addSticker(sticker: Sticker) {
+        viewModelScope.launch {
+            errorMessage = null
+            try {
+                val path = AppGraph.mediaRepository.importAsset(sticker.assetPath)
+                mutate { it.copy(overlays = it.overlays + TimelineOverlay(UUID.randomUUID().toString(), path, MediaKind.IMAGE)) }
+            } catch (error: Exception) {
+                errorMessage = error.message?.take(240) ?: "Could not add the sticker."
             }
         }
     }
@@ -1024,6 +1041,40 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Add overlay")
+            }
+            var showStickerPicker by remember { mutableStateOf(false) }
+            OutlinedButton(onClick = { showStickerPicker = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Add sticker")
+            }
+            if (showStickerPicker) {
+                AlertDialog(
+                    onDismissRequest = { showStickerPicker = false },
+                    title = { Text("Stickers") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            StickerCatalog.ALL.chunked(3).forEach { row ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                    row.forEach { sticker ->
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .clickable { vm.addSticker(sticker); showStickerPicker = false }
+                                                .padding(8.dp),
+                                        ) {
+                                            AsyncImage(
+                                                model = "file:///android_asset/${sticker.assetPath}",
+                                                contentDescription = sticker.label,
+                                                modifier = Modifier.size(64.dp),
+                                            )
+                                            Text(sticker.label, style = MaterialTheme.typography.labelSmall, color = TextMid)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { showStickerPicker = false }) { Text("Close") } },
+                )
             }
             project.overlays.forEach { ov ->
                 Card(colors = CardDefaults.cardColors(containerColor = InkElevated), modifier = Modifier.fillMaxWidth()) {

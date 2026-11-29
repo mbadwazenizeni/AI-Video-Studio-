@@ -46,7 +46,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.platform.LocalContext
 import com.aivideostudio.app.AppGraph
 import com.aivideostudio.app.core.model.PlatformPreset
+import com.aivideostudio.app.core.model.ProjectTemplate
+import com.aivideostudio.app.core.model.TemplateCatalog
+import com.aivideostudio.app.core.model.TemplateMedia
 import com.aivideostudio.app.data.ProjectBundle
+import com.aivideostudio.app.engine.MediaProbe
 import com.aivideostudio.app.ui.components.EmptyState
 import com.aivideostudio.app.ui.components.MediaThumbnail
 import com.aivideostudio.app.ui.navigation.Routes
@@ -94,6 +98,27 @@ fun ProjectsScreen(navController: NavHostController) {
             }
         }
     }
+    var pendingTemplate by remember { mutableStateOf<ProjectTemplate?>(null) }
+    val templatePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val template = pendingTemplate
+        pendingTemplate = null
+        if (template != null && uris.isNotEmpty()) {
+            scope.launch {
+                runCatching {
+                    val media = withContext(Dispatchers.IO) {
+                        uris.take(template.slotCount).map { uri ->
+                            val path = AppGraph.mediaRepository.import(uri)
+                            val info = MediaProbe.probe(path)
+                            TemplateMedia(path, info.kind, info.durationSec)
+                        }
+                    }
+                    val project = template.apply(media, template.label)
+                    AppGraph.projectStore.save(project)
+                    navController.navigate(Routes.editor(project.id))
+                }.onFailure { errorMessage = "Could not create project from template: ${it.message}" }
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text("Projects", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -110,6 +135,28 @@ fun ProjectsScreen(navController: NavHostController) {
             Text("Import project bundle (.aivs)")
         }
         Spacer(Modifier.height(16.dp))
+        Text("Start from a template", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Text("Pick a layout, then choose your media to fill its slots.", color = TextMid, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(10.dp))
+        TemplateCatalog.ALL.forEach { template ->
+            Card(
+                colors = CardDefaults.cardColors(containerColor = InkElevated),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).clickable {
+                    pendingTemplate = template
+                    templatePicker.launch(arrayOf("video/*", "image/*"))
+                },
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(template.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        Text("${template.slotCount} slots", color = Cyan, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Text(template.description, color = TextMid, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
         if (projects.isEmpty()) {
             EmptyState(Icons.Outlined.VideoLibrary, "No projects yet", "Start a timeline to trim, join, overlay and export.")
         }

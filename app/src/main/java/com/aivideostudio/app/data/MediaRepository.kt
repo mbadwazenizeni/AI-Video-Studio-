@@ -36,6 +36,16 @@ class MediaRepository(private val context: Context) {
         target.absolutePath
     }
 
+    /** Copy a bundled asset (e.g. a sticker) into the workspace; returns the file path. */
+    suspend fun importAsset(assetPath: String): String = withContext(Dispatchers.IO) {
+        val safe = assetPath.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val target = File(workspaceDir, "${UUID.randomUUID().toString().take(8)}_$safe")
+        context.assets.open(assetPath).use { input ->
+            target.outputStream().use { input.copyTo(it) }
+        }
+        target.absolutePath
+    }
+
     fun displayName(uri: Uri): String? {
         if (uri.scheme == "file") return uri.lastPathSegment
         return runCatching {
