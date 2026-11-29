@@ -79,8 +79,11 @@ import androidx.navigation.NavHostController
 import com.aivideostudio.app.AppGraph
 import com.aivideostudio.app.core.engine.FfmpegUtils
 import com.aivideostudio.app.core.engine.TextCommands
+import com.aivideostudio.app.core.model.Easing
 import com.aivideostudio.app.core.model.FitMode
 import com.aivideostudio.app.core.model.JobStatus
+import com.aivideostudio.app.core.model.KeyframeProperty
+import com.aivideostudio.app.core.model.KeyframeTrack
 import com.aivideostudio.app.core.model.LookPresets
 import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.PlatformPreset
@@ -412,6 +415,16 @@ class EditorViewModel : ViewModel() {
         mutate { p -> p.copy(overlays = p.overlays.map { if (it.id == id) transform(it) else it }) }
 
     fun removeOverlay(id: String) = mutate { p -> p.copy(overlays = p.overlays.filterNot { it.id == id }) }
+
+    /** Add (or replace at the same time/property) a keyframe on an overlay. */
+    fun addOverlayKeyframe(id: String, property: KeyframeProperty, timeSec: Double, value: Double, easing: Easing = Easing.LINEAR) =
+        updateOverlay(id) { ov -> ov.copy(keyframes = KeyframeTrack.upsert(ov.keyframes, property, timeSec, value, easing)) }
+
+    fun removeOverlayKeyframe(id: String, index: Int) =
+        updateOverlay(id) { ov -> ov.copy(keyframes = KeyframeTrack.removeAt(ov.keyframes, index)) }
+
+    fun setOverlayKeyframeEasing(id: String, index: Int, easing: Easing) =
+        updateOverlay(id) { ov -> ov.copy(keyframes = KeyframeTrack.withEasing(ov.keyframes, index, easing)) }
 
     private fun missingSource(project: Project): String? =
         (project.clips.map { it.path } + project.audioTracks.map { it.path } + project.overlays.map { it.path })
@@ -978,6 +991,53 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         LabeledSlider("Opacity", ov.opacity, 0.1f, 1f, "", vm) { v -> vm.updateOverlay(ov.id) { it.copy(opacity = v) } }
                         LabeledSlider("Start", ov.startSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s", vm) { v -> vm.updateOverlay(ov.id) { it.copy(startSec = v.toDouble()) } }
                         LabeledSlider("End (0 = whole)", ov.endSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s", vm) { v -> vm.updateOverlay(ov.id) { it.copy(endSec = v.toDouble()) } }
+
+                        // ── Keyframe animation ──
+                        Text("Animation keyframes", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                        var kfProp by remember(ov.id) { mutableStateOf(KeyframeProperty.OPACITY) }
+                        ParamField(
+                            ToolParam.Choice(
+                                "kfprop", "Property",
+                                listOf(
+                                    com.aivideostudio.app.core.model.ParamOption("OPACITY", "Opacity"),
+                                    com.aivideostudio.app.core.model.ParamOption("X", "X position"),
+                                    com.aivideostudio.app.core.model.ParamOption("Y", "Y position"),
+                                ),
+                                kfProp.name,
+                            ),
+                            kfProp.name, { v -> kfProp = KeyframeProperty.valueOf(v) },
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                val local = (timelinePosition.toDouble() - ov.startSec).coerceAtLeast(0.0)
+                                val value = when (kfProp) {
+                                    KeyframeProperty.OPACITY -> ov.opacity.toDouble()
+                                    KeyframeProperty.X -> (if (ov.hasFreePosition) ov.x else 0.5f).toDouble()
+                                    KeyframeProperty.Y -> (if (ov.hasFreePosition) ov.y else 0.5f).toDouble()
+                                    KeyframeProperty.SCALE -> ov.scale.toDouble()
+                                }
+                                vm.addOverlayKeyframe(ov.id, kfProp, local, value)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Add keyframe at playhead") }
+                        ov.keyframes.forEachIndexed { idx, kf ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    "${kf.property.name} @ ${"%.1f".format(kf.timeSec)}s = ${"%.2f".format(kf.value)}",
+                                    Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                                )
+                                TextButton(onClick = {
+                                    val next = Easing.entries[(kf.easing.ordinal + 1) % Easing.entries.size]
+                                    vm.setOverlayKeyframeEasing(ov.id, idx, next)
+                                }) { Text(kf.easing.name.replace('_', ' ').lowercase(), style = MaterialTheme.typography.labelSmall) }
+                                IconButton(onClick = { vm.removeOverlayKeyframe(ov.id, idx) }) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = "Delete keyframe", tint = Danger, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                        if (ov.keyframes.isEmpty()) {
+                            Text("Add keyframes to animate opacity or position over time. Tap the easing label to cycle curves.", color = TextMid, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
