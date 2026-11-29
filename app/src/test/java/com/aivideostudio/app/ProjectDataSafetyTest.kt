@@ -185,7 +185,7 @@ class AutosaveSchedulerTest {
 
     @Test fun flushPersistsLatestBeforeDebounce() = runTest {
         val saved = mutableListOf<String>()
-        val scheduler = AutosaveScheduler(this, 350, { saved.add(it) })
+        val scheduler = AutosaveScheduler<String>(this, 350, { saved.add(it) })
         scheduler.schedule("a")
         scheduler.schedule("b")
         scheduler.flush()
@@ -194,7 +194,7 @@ class AutosaveSchedulerTest {
 
     @Test fun debounceCoalescesRapidEdits() = runTest {
         val saved = mutableListOf<String>()
-        val scheduler = AutosaveScheduler(this, 350, { saved.add(it) })
+        val scheduler = AutosaveScheduler<String>(this, 350, { saved.add(it) })
         scheduler.schedule("a")
         advanceUntilIdle()
         scheduler.schedule("b")
@@ -205,7 +205,7 @@ class AutosaveSchedulerTest {
 
     @Test fun flushAfterDebounceDoesNotDoubleSave() = runTest {
         val saved = mutableListOf<String>()
-        val scheduler = AutosaveScheduler(this, 350, { saved.add(it) })
+        val scheduler = AutosaveScheduler<String>(this, 350, { saved.add(it) })
         scheduler.schedule("a")
         advanceUntilIdle()
         scheduler.flush()
@@ -214,14 +214,14 @@ class AutosaveSchedulerTest {
 
     @Test fun emptyFlushSavesNothing() = runTest {
         val saved = mutableListOf<String>()
-        val scheduler = AutosaveScheduler(this, 350, { saved.add(it) })
+        val scheduler = AutosaveScheduler<String>(this, 350, { saved.add(it) })
         scheduler.flush()
         assertTrue(saved.isEmpty())
     }
 
     @Test fun scheduleAfterFlushSavesNewValue() = runTest {
         val saved = mutableListOf<String>()
-        val scheduler = AutosaveScheduler(this, 350, { saved.add(it) })
+        val scheduler = AutosaveScheduler<String>(this, 350, { saved.add(it) })
         scheduler.schedule("a")
         scheduler.flush()
         scheduler.schedule("b")

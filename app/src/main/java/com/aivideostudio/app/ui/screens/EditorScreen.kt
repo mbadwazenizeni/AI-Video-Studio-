@@ -136,7 +136,7 @@ class EditorViewModel : ViewModel() {
     private val autosaveScope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.SupervisorJob() + Dispatchers.Default
     )
-    private val autosave = com.aivideostudio.app.data.AutosaveScheduler(
+    private val autosave = com.aivideostudio.app.data.AutosaveScheduler<Project>(
         scope = autosaveScope,
         debounceMillis = 350,
         save = { AppGraph.projectStore.save(it) },
