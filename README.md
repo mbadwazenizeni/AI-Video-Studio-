@@ -102,6 +102,7 @@ Every item from the spec, plus the ones that were missing:
 
 - [docs/FEATURES.md](docs/FEATURES.md) — every feature → exact engine command / AI provider
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — how the pieces fit together
+- [docs/ROADMAP.md](docs/ROADMAP.md) — audited gap analysis + prioritized plan toward CapCut-class editing
 - [docs/SETUP.md](docs/SETUP.md) — build, backend, provider keys, Play Store notes
 
 ## License
