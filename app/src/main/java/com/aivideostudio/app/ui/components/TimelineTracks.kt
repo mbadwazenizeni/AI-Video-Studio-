@@ -66,6 +66,8 @@ fun TimelineTracks(
     onMoveOverlay: (String, Double, Double) -> Unit,
 ) {
     val duration = TimelineTiming.duration(project.clips).coerceAtLeast(1.0)
+    // Precompute clip starts once per composition (O(n)) instead of per clip (O(n²)).
+    val clipStarts = TimelineTiming.starts(project.clips)
     val timelineWidth = (duration.toFloat() * pixelsPerSecond).dp
     val density = LocalDensity.current
     val rulerStep = when {
@@ -106,7 +108,7 @@ fun TimelineTracks(
             Box(Modifier.fillMaxSize()) {
                 project.clips.forEachIndexed { index, clip ->
                     val width = (clip.effectiveDuration.toFloat() * pixelsPerSecond).dp
-                    val clipStart = TimelineTiming.clipStart(project.clips, index)
+                    val clipStart = clipStarts.getOrElse(index) { 0.0 }
                     var dragOffsetPx by remember(clip.id) { mutableFloatStateOf(0f) }
                     Box(
                         Modifier.offset(x = (clipStart.toFloat() * pixelsPerSecond).dp)

@@ -159,11 +159,19 @@ object JobManager {
     }
 
     private fun update(id: String, transform: (MediaJob) -> MediaJob) {
-        _jobs.value = _jobs.value.map { if (it.id == id) transform(it) else it }
-        persist()
+        var terminal = false
+        _jobs.value = _jobs.value.map {
+            if (it.id == id) transform(it).also { job -> terminal = job.status.isTerminal } else it
+        }
+        // Progress ticks throttle history writes; terminal states persist immediately.
+        persist(force = terminal)
     }
 
-    private fun persist() {
+    // Structural changes (enqueue/cancel/etc.) force a write; progress updates throttle.
+    private val persistThrottle = PersistThrottle(2000)
+
+    private fun persist(force: Boolean = true) {
+        if (!persistThrottle.allow(System.currentTimeMillis(), force)) return
         runCatching {
             // Drop bulky project snapshots from finished jobs so history stays lean; queued
             // and running jobs keep theirs so a restart can still resolve the render.
