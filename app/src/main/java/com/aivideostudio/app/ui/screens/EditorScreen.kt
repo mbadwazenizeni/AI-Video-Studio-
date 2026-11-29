@@ -270,14 +270,14 @@ class EditorViewModel : ViewModel() {
     fun addText(text: String, styleId: String, position: String, start: Double, end: Double) =
         mutate { it.copy(texts = it.texts + TimelineText(UUID.randomUUID().toString(), text, styleId, start, end, position)) }
 
-    fun importCaptions(srt: String) {
-        val cues = runCatching { TextCommands.parseSrt(srt) }
+    fun importCaptions(subtitles: String) {
+        val cues = runCatching { TextCommands.parseSubtitles(subtitles) }
             .getOrElse {
                 errorMessage = it.message?.take(240) ?: "Could not read the subtitle file."
                 return
             }
         if (cues.isEmpty()) {
-            errorMessage = "No valid subtitle cues were found in this SRT file."
+            errorMessage = "No valid subtitle cues were found in this file."
             return
         }
         if (cues.size > 500) {
@@ -722,12 +722,12 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 Text("Add text overlay")
             }
             OutlinedButton(
-                onClick = { subtitlePicker.launch(arrayOf("application/x-subrip", "text/plain")) },
+                onClick = { subtitlePicker.launch(arrayOf("application/x-subrip", "text/vtt", "text/plain")) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Import SRT captions")
+                Text("Import SRT or WebVTT captions")
             }
             OutlinedButton(
                 onClick = {

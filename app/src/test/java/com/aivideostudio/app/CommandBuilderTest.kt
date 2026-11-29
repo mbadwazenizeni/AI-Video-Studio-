@@ -63,6 +63,24 @@ class CommandBuilderTest {
         assertTrue(TextCommands.toVtt(cues).startsWith("WEBVTT"))
     }
 
+    @Test fun vttImportHandlesHeaderCueIdentifiersSettingsAndMultilineText() {
+        val vtt = """WEBVTT
+
+chapter-1
+00:00:01.200 --> 00:00:03.400 align:start
+First line
+Second line
+
+00:00:04.000 --> 00:00:05.000
+Final cue
+"""
+        val cues = TextCommands.parseVtt(vtt)
+        assertEquals(2, cues.size)
+        assertEquals(1.2, cues[0].startSec, 0.001)
+        assertEquals("First line\nSecond line", cues[0].text)
+        assertEquals("Final cue", cues[1].text)
+    }
+
     @Test fun timelineCaptionExportsSortFilterAndClipCuesToTimelineDuration() {
         val cues = TextCommands.timelineTextsToCues(
             listOf(

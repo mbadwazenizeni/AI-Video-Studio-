@@ -40,7 +40,11 @@ object TextCommands {
         }
     }
 
-    fun parseSrt(content: String): List<CaptionCue> {
+    fun parseSrt(content: String): List<CaptionCue> = parseSubtitles(content)
+
+    fun parseVtt(content: String): List<CaptionCue> = parseSubtitles(content)
+
+    fun parseSubtitles(content: String): List<CaptionCue> {
         val cues = mutableListOf<CaptionCue>()
         val blocks = content.replace("\r\n", "\n").split(Regex("\n\\s*\n"))
         var index = 1
