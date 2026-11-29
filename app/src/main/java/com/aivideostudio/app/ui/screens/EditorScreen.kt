@@ -77,6 +77,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import com.aivideostudio.app.AppGraph
+import com.aivideostudio.app.core.engine.FfmpegUtils
 import com.aivideostudio.app.core.engine.TextCommands
 import com.aivideostudio.app.core.model.FitMode
 import com.aivideostudio.app.core.model.JobStatus
@@ -224,6 +225,9 @@ class EditorViewModel : ViewModel() {
     fun rename(name: String) = mutate { it.copy(name = name) }
     fun setPlatform(id: String) = mutate { it.copy(platformId = id) }
     fun setFit(mode: String) = mutate { it.copy(fitMode = mode) }
+    fun setExportCodec(codec: String) = mutate { it.copy(exportCodec = codec) }
+    fun setExportQuality(quality: String) = mutate { it.copy(exportQuality = quality) }
+    fun setExportResolution(resolution: String) = mutate { it.copy(exportResolution = resolution) }
     fun clearError() { errorMessage = null }
 
     fun addClips(uris: List<Uri>) {
@@ -486,7 +490,15 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     val selectedOffset = TimelineTiming.clipStart(project.clips, selectedIndex)
     val previewPosition = (timelinePosition.toDouble() - selectedOffset).coerceIn(0.0, selectedClip?.effectiveDuration ?: 0.0)
     val exportPreset = PlatformPreset.byId(project.platformId)
-    val estimatedOutputBytes = (totalDuration * exportPreset.videoBitrateKbps * 1_000 / 8).toLong().coerceAtLeast(0)
+    val exportLongEdge = when (project.exportResolution) { "720" -> 720; "1080" -> 1080; "2160" -> 2160; else -> 0 }
+    val exportScale = if (exportLongEdge > 0) minOf(1.0, exportLongEdge.toDouble() / maxOf(exportPreset.defaultW, exportPreset.defaultH)) else 1.0
+    val exportW = FfmpegUtils.even((exportPreset.defaultW * exportScale).toInt())
+    val exportH = FfmpegUtils.even((exportPreset.defaultH * exportScale).toInt())
+    val estimatedOutputBytes = FfmpegUtils.estimateOutputBytes(
+        totalDuration, exportW, exportH, exportPreset.fps,
+        project.exportCodec, project.exportQuality, gpl = com.aivideostudio.app.BuildConfig.FFMPEG_GPL,
+        audioKbps = exportPreset.audioBitrateKbps,
+    )
     val availableSpaceBytes = AppGraph.mediaRepository.exportsDir.usableSpace
 
     LaunchedEffect(project.clips, selectedClipIndex) {
@@ -954,8 +966,44 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 ToolParam.Choice("fit", "Reframe mode", FitMode.entries.map { com.aivideostudio.app.core.model.ParamOption(it.name, it.label) }, project.fitMode),
                 project.fitMode, { vm.setFit(it) },
             )
+            ParamField(
+                ToolParam.Choice(
+                    "export_codec", "Video codec",
+                    listOf(
+                        com.aivideostudio.app.core.model.ParamOption("h264", "H.264 (compatible)"),
+                        com.aivideostudio.app.core.model.ParamOption("hevc", "HEVC (smaller)"),
+                    ),
+                    project.exportCodec,
+                ),
+                project.exportCodec, { vm.setExportCodec(it) },
+            )
+            ParamField(
+                ToolParam.Choice(
+                    "export_quality", "Quality",
+                    listOf(
+                        com.aivideostudio.app.core.model.ParamOption("high", "High"),
+                        com.aivideostudio.app.core.model.ParamOption("balanced", "Balanced"),
+                        com.aivideostudio.app.core.model.ParamOption("small", "Small file"),
+                    ),
+                    project.exportQuality,
+                ),
+                project.exportQuality, { vm.setExportQuality(it) },
+            )
+            ParamField(
+                ToolParam.Choice(
+                    "export_resolution", "Resolution",
+                    listOf(
+                        com.aivideostudio.app.core.model.ParamOption("auto", "Auto (${exportPreset.defaultW}×${exportPreset.defaultH})"),
+                        com.aivideostudio.app.core.model.ParamOption("720", "720p"),
+                        com.aivideostudio.app.core.model.ParamOption("1080", "1080p"),
+                        com.aivideostudio.app.core.model.ParamOption("2160", "4K (2160p)"),
+                    ),
+                    project.exportResolution,
+                ),
+                project.exportResolution, { vm.setExportResolution(it) },
+            )
             Text(
-                "Output: ${exportPreset.defaultW} × ${exportPreset.defaultH} at ${exportPreset.fps} fps · estimated file ${formatBytes(estimatedOutputBytes)} · free space ${formatBytes(availableSpaceBytes)}",
+                "Output: $exportW × $exportH at ${exportPreset.fps} fps · estimated file ${formatBytes(estimatedOutputBytes)} · free space ${formatBytes(availableSpaceBytes)}",
                 color = TextMid, style = MaterialTheme.typography.bodyMedium,
             )
             Text(

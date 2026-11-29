@@ -10,6 +10,39 @@ object FfmpegUtils {
     fun sec(f: Float): String = String.format(Locale.US, "%.3f", f)
     fun num(f: Float): String = String.format(Locale.US, "%.2f", f)
 
+    /**
+     * Approximate output size in bytes for a timeline of [durationSec] seconds.
+     *
+     * The estimate is derived from the *actual* encoder settings rather than a
+     * platform's nominal bitrate: GPL builds use a CRF ladder (high 20 / balanced 24
+     * / small 30), LGPL builds use a fixed bitrate ladder (8M / 4M / 2M). HEVC is
+     * roughly half the bitrate of H.264 at comparable quality. The result scales
+     * with pixel count and frame rate relative to 1080p30 and adds the audio track.
+     * It is an approximation for the storage warning, not a guarantee.
+     */
+    fun estimateOutputBytes(
+        durationSec: Double,
+        width: Int,
+        height: Int,
+        fps: Int,
+        codec: String,
+        quality: String,
+        gpl: Boolean,
+        audioKbps: Int = 192,
+    ): Long {
+        if (durationSec <= 0) return 0
+        // Approximate effective kbps per quality tier. GPL CRF and LGPL bitrate
+        // ladders land near the same effective rates at 1080p30, so one ladder is
+        // used for both; [gpl] is kept in the signature for future divergence.
+        val baseKbps = when (quality) { "high" -> 8000; "small" -> 2000; else -> 4000 }
+        val codecFactor = if (codec == "hevc") 0.5 else 1.0
+        val pixelFactor = (width.toLong() * height) / (1920.0 * 1080.0)
+        val fpsFactor = fps.coerceAtLeast(1) / 30.0
+        val videoKbps = baseKbps * codecFactor * pixelFactor * fpsFactor
+        val totalKbps = videoKbps + audioKbps
+        return (durationSec * totalKbps * 1000 / 8).toLong().coerceAtLeast(0)
+    }
+
     /** Quote a single argument for FFmpegKit's command-string parser. */
     fun quote(arg: String): String {
         if (arg.isEmpty()) return "''"

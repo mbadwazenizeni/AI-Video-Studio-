@@ -344,7 +344,9 @@ Final cue
             "/tmp/work", "/preview.mp4", "/fonts", { null }, true,
             preview = true,
         )
-        val filters = plan.steps.first().args[plan.steps.first().args.indexOf("-vf") + 1]
+        // Default fit is FIT_PAD (blur bars), which renders via -filter_complex.
+        val args = plan.steps.first().args
+        val filters = args[args.indexOf("-filter_complex") + 1]
         assertTrue(filters.contains("1280:720"))
         assertTrue(filters.contains("fps=30"))
     }

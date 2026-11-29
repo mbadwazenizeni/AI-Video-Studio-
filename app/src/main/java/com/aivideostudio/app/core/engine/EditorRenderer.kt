@@ -28,12 +28,18 @@ object EditorRenderer {
     ): CommandPlan {
         require(project.clips.isNotEmpty()) { "Add at least one clip to the timeline" }
         val preset = PlatformPreset.byId(project.platformId)
-        val previewScale = if (preview) minOf(1.0, 1280.0 / maxOf(preset.defaultW, preset.defaultH)) else 1.0
-        val w = FfmpegUtils.even((preset.defaultW * previewScale).toInt())
-        val h = FfmpegUtils.even((preset.defaultH * previewScale).toInt())
+        // Resolution override caps the long edge while keeping the preset aspect ratio.
+        val overrideLongEdge = when (project.exportResolution) { "720" -> 720; "1080" -> 1080; "2160" -> 2160; else -> 0 }
+        val baseLongEdge = maxOf(preset.defaultW, preset.defaultH)
+        val resScale = if (overrideLongEdge > 0 && baseLongEdge > 0) minOf(1.0, overrideLongEdge.toDouble() / baseLongEdge) else 1.0
+        val previewScale = if (preview) minOf(1.0, 1280.0 / baseLongEdge) else 1.0
+        val scale = resScale * previewScale
+        val w = FfmpegUtils.even((preset.defaultW * scale).toInt())
+        val h = FfmpegUtils.even((preset.defaultH * scale).toInt())
         val fit = runCatching { FitMode.valueOf(project.fitMode) }.getOrDefault(FitMode.FIT_PAD)
         val fps = if (preview) minOf(30, preset.fps) else preset.fps
-        val quality = if (preview) "balanced" else "high"
+        val quality = if (preview) "balanced" else project.exportQuality
+        val codec = if (project.exportCodec == "hevc") "hevc" else "mp4"
         val steps = mutableListOf<CommandStep>()
         val n = project.clips.size
 
@@ -62,8 +68,6 @@ object EditorRenderer {
 
             val vFilters = mutableListOf<String>()
             if (!isImage && clip.speed != 1f) vFilters.add("setpts=PTS/${FfmpegUtils.num(clip.speed)}")
-            vFilters.add(FfmpegUtils.scaleFilter(w, h, if (fit == FitMode.FIT_PAD) FitMode.FIT_BLACK else fit))
-            vFilters.add("fps=$fps")
             val look = LookPresets.byId(clip.lookId)
             if (clip.lookId != "none" && !LookPresets.needsSplit(clip.lookId) && look.videoFilters.isNotBlank()) {
                 vFilters.add(look.videoFilters)
@@ -72,9 +76,23 @@ object EditorRenderer {
             if (clip.fadeOut > 0 && segDur > clip.fadeOut) {
                 vFilters.add("fade=t=out:st=${FfmpegUtils.sec(segDur - clip.fadeOut)}:d=${FfmpegUtils.sec(clip.fadeOut.toDouble())}")
             }
-            vFilters.add("format=yuv420p")
-            vFilters.add("setsar=1")
-            args.addAll(listOf("-vf", vFilters.joinToString(",")))
+            if (fit == FitMode.FIT_PAD) {
+                // Blur-pad: blur the scaled background to fill, overlay the fitted
+                // foreground, then apply speed/look/fade to the whole frame.
+                val blur = FfmpegUtils.blurPadComplex(w, h, "0:v", "padout")
+                val post = vFilters.toMutableList()
+                post.add("fps=$fps")
+                post.add("format=yuv420p")
+                post.add("setsar=1")
+                val fc = blur.trimEnd(';') + ";[padout]" + post.joinToString(",") + "[vout]"
+                args.addAll(listOf("-filter_complex", fc, "-map", "[vout]"))
+            } else {
+                vFilters.add(0, FfmpegUtils.scaleFilter(w, h, fit))
+                vFilters.add("fps=$fps")
+                vFilters.add("format=yuv420p")
+                vFilters.add("setsar=1")
+                args.addAll(listOf("-vf", vFilters.joinToString(","), "-map", "0:v"))
+            }
 
             val aFilters = mutableListOf<String>()
             if (!isImage && clip.speed != 1f) aFilters.add(FfmpegUtils.atempoChain(clip.speed))
@@ -83,14 +101,13 @@ object EditorRenderer {
             if (clip.fadeOut > 0 && segDur > clip.fadeOut) {
                 aFilters.add("afade=t=out:st=${FfmpegUtils.sec(segDur - clip.fadeOut)}:d=${FfmpegUtils.sec(clip.fadeOut.toDouble())}")
             }
-            args.addAll(listOf("-map", "0:v"))
             if (hasAudio) {
                 args.addAll(listOf("-map", "0:a"))
                 if (aFilters.isNotEmpty()) args.addAll(listOf("-af", aFilters.joinToString(",")))
             } else {
                 args.addAll(listOf("-map", "1:a", "-shortest"))
             }
-            args.addAll(FfmpegUtils.videoEncoder("mp4", quality, gpl))
+            args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
             args.addAll(FfmpegUtils.audioEncoder("mp4"))
             args.addAll(listOf("-movflags", "+faststart", segPath))
             steps.add(CommandStep("Rendering clip ${i + 1}/$n", args, 0.5f / n))
@@ -105,7 +122,7 @@ object EditorRenderer {
             steps.add(CommandStep("Preparing timeline", listOf("-y", "-hide_banner", "-nostdin", "-i", segmentPaths[0], "-c", "copy", joinedPath), 0.02f))
         } else if (transitions.any { it != "none" }) {
             steps.add(CommandStep("Joining with transitions",
-                VideoCommands.joinWithTransitions(segmentInfos, joinedPath, w, h, fps, transitions, transitionLengths, gpl), 0.12f))
+                VideoCommands.joinWithTransitions(segmentInfos, joinedPath, w, h, fps, transitions, transitionLengths, gpl, quality), 0.12f))
         } else {
             val listFile = "$workDir/concat.txt"
             val listContent = segmentPaths.joinToString("\n") { FfmpegUtils.concatLine(it) }
@@ -184,7 +201,7 @@ object EditorRenderer {
                 filters.add("drawtext=" + parts.joinToString(":"))
             }
             args.addAll(listOf("-vf", filters.joinToString(","), "-c:a", "copy"))
-            args.addAll(FfmpegUtils.videoEncoder("mp4", quality, gpl))
+            args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
             args.addAll(listOf("-movflags", "+faststart", textedPath))
             steps.add(CommandStep("Burning text overlays", args, 0.12f))
             current = textedPath
@@ -208,7 +225,7 @@ object EditorRenderer {
                 prev = "vx$k"
             }
             args.addAll(listOf("-filter_complex", fc.toString().trimEnd(';'), "-map", "[$prev]", "-map", "0:a?", "-c:a", "copy"))
-            args.addAll(FfmpegUtils.videoEncoder("mp4", quality, gpl))
+            args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
             args.add("-shortest")
             args.addAll(listOf("-movflags", "+faststart", outputPath))
             steps.add(CommandStep("Compositing overlays", args, 0.12f))

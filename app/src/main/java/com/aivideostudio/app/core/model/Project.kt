@@ -13,6 +13,12 @@ data class Project(
     val overlays: List<TimelineOverlay> = emptyList(),
     val platformId: String = "tiktok",
     val fitMode: String = "FIT_PAD",
+    /** Export video codec: "h264" (default, widest compatibility) or "hevc" (smaller). */
+    val exportCodec: String = "h264",
+    /** Export quality tier: "high" / "balanced" / "small". */
+    val exportQuality: String = "high",
+    /** Export resolution override: "auto" uses the platform preset; "720"/"1080"/"2160" cap the long edge. */
+    val exportResolution: String = "auto",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
     val schemaVersion: Int = CURRENT_PROJECT_SCHEMA_VERSION,
