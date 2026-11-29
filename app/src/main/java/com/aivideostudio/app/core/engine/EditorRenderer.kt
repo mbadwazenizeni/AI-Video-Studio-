@@ -1,6 +1,10 @@
 package com.aivideostudio.app.core.engine
 
+import com.aivideostudio.app.core.model.Easing
 import com.aivideostudio.app.core.model.FitMode
+import com.aivideostudio.app.core.model.Keyframe
+import com.aivideostudio.app.core.model.KeyframeInterpolator
+import com.aivideostudio.app.core.model.KeyframeProperty
 import com.aivideostudio.app.core.model.LookPresets
 import com.aivideostudio.app.core.model.MediaInfo
 import com.aivideostudio.app.core.model.MediaKind
@@ -218,10 +222,21 @@ object EditorRenderer {
             var prev = "0:v"
             project.overlays.forEachIndexed { k, ov ->
                 val ow = FfmpegUtils.even((w * ov.scale).toInt().coerceAtLeast(16))
-                val (x, y) = FfmpegUtils.overlayXY(ov.position)
                 val end = if (ov.endSec > 0) ov.endSec else totalDur
-                fc.append("[${k + 1}:v]scale=$ow:-1,format=rgba,colorchannelmixer=aa=${FfmpegUtils.num(ov.opacity)}[ov$k];")
-                fc.append("[$prev][ov$k]overlay=$x:$y:enable='between(t,${FfmpegUtils.sec(ov.startSec)},${FfmpegUtils.sec(end)})':eof_action=pass[vx$k];")
+                val animatedX = KeyframeInterpolator.isAnimated(ov.keyframes, KeyframeProperty.X)
+                val animatedY = KeyframeInterpolator.isAnimated(ov.keyframes, KeyframeProperty.Y)
+                val animatedOpacity = KeyframeInterpolator.isAnimated(ov.keyframes, KeyframeProperty.OPACITY)
+                val (staticX, staticY) = FfmpegUtils.overlayXY(ov.position)
+                val xExpr = if (animatedX) keyframeExpr(ov, KeyframeProperty.X, w.toDouble(), h.toDouble()) else staticX
+                val yExpr = if (animatedY) keyframeExpr(ov, KeyframeProperty.Y, w.toDouble(), h.toDouble()) else staticY
+                if (animatedOpacity) {
+                    // Per-time alpha via geq (slower, but exact); static opacity uses colorchannelmixer.
+                    val alphaExpr = keyframeExpr(ov, KeyframeProperty.OPACITY, w.toDouble(), h.toDouble())
+                    fc.append("[${k + 1}:v]scale=$ow:-1,format=rgba,geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*($alphaExpr)'[ov$k];")
+                } else {
+                    fc.append("[${k + 1}:v]scale=$ow:-1,format=rgba,colorchannelmixer=aa=${FfmpegUtils.num(ov.opacity)}[ov$k];")
+                }
+                fc.append("[$prev][ov$k]overlay=x='$xExpr':y='$yExpr':enable='between(t,${FfmpegUtils.sec(ov.startSec)},${FfmpegUtils.sec(end)})':eof_action=pass[vx$k];")
                 prev = "vx$k"
             }
             args.addAll(listOf("-filter_complex", fc.toString().trimEnd(';'), "-map", "[$prev]", "-map", "0:a?", "-c:a", "copy"))
@@ -236,5 +251,43 @@ object EditorRenderer {
             steps.add(CommandStep("Finalizing", listOf("-y", "-hide_banner", "-nostdin", "-i", current, "-c", "copy", "-movflags", "+faststart", outputPath), 0.02f))
         }
         return CommandPlan(steps, outputPath)
+    }
+
+    /**
+     * Builds an FFmpeg per-time expression for an animated overlay property. The
+     * shared [KeyframeInterpolator] defines the semantics; this emits a nested `if`
+     * chain over absolute time `t` (keyframe times are relative to the overlay start)
+     * so the exported motion matches what the interpolator samples for preview.
+     */
+    private fun keyframeExpr(ov: com.aivideostudio.app.core.model.TimelineOverlay, property: KeyframeProperty, w: Double, h: Double): String {
+        val track = ov.keyframes.filter { it.property == property }.sortedBy { it.timeSec }
+        if (track.isEmpty()) return "0"
+        fun lit(v: Double) = String.format(java.util.Locale.US, "%.4f", v)
+        fun abs(k: Keyframe) = ov.startSec + k.timeSec
+        // Eased progress between two keyframes, expressed in FFmpeg's expression syntax.
+        fun eased(a: Keyframe, b: Keyframe): String {
+            val span = b.timeSec - a.timeSec
+            if (span <= 0.0) return "1"
+            val p = "((t-${lit(abs(a))})/${lit(span)})"
+            return when (a.easing) {
+                Easing.LINEAR -> p
+                Easing.EASE_IN -> "pow($p,3)"
+                Easing.EASE_OUT -> "(1-pow(1-$p,3))"
+                Easing.EASE_IN_OUT -> "if(lt($p,0.5),4*pow($p,3),1-pow(-2*$p+2,3)/2)"
+            }
+        }
+        fun segment(a: Keyframe, b: Keyframe): String {
+            val e = eased(a, b)
+            return "(${lit(a.value)}+(${lit(b.value)}-${lit(a.value)})*$e)"
+        }
+        // Build from the last keyframe backwards: hold last value, then wrap each segment.
+        var expr = lit(track.last().value)
+        for (i in track.size - 2 downTo 0) {
+            val a = track[i]; val b = track[i + 1]
+            expr = "if(lt(t,${lit(abs(b))}),${segment(a, b)},$expr)"
+        }
+        // Before the first keyframe, hold the first value.
+        expr = "if(lt(t,${lit(abs(track.first()))}),${lit(track.first().value)},$expr)"
+        return expr
     }
 }
