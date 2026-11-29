@@ -81,6 +81,24 @@ object FfmpegUtils {
     }
 
     /** filter_complex body for trendy blurred bars; input [0:v], output [vout]. */
+    /**
+     * Manual color-grade filters for a clip: an `eq` adjustment (brightness/contrast/
+     * saturation), a warm/cool `colorbalance`, and an optional `.cube` `lut3d`. Only
+     * non-neutral adjustments emit filters, so an ungraded clip adds nothing.
+     */
+    fun colorGrade(brightness: Float, contrast: Float, saturation: Float, temperature: Float, lutPath: String): List<String> {
+        val filters = mutableListOf<String>()
+        if (brightness != 0f || contrast != 1f || saturation != 1f) {
+            filters.add("eq=brightness=${num(brightness)}:contrast=${num(contrast)}:saturation=${num(saturation)}")
+        }
+        if (temperature != 0f) {
+            val t = temperature * 0.5f
+            filters.add("colorbalance=rm=${num(t)}:bm=${num(-t)}")
+        }
+        if (lutPath.isNotBlank()) filters.add("lut3d=file=$lutPath")
+        return filters
+    }
+
     fun blurPadComplex(w: Int, h: Int, inputLabel: String = "0:v", outputLabel: String = "vout"): String =
         "[$inputLabel]split=2[bgsrc][fgsrc];" +
         "[bgsrc]scale=$w:$h:force_original_aspect_ratio=increase,crop=$w:$h,gblur=sigma=24,eq=brightness=-0.06[bgb];" +

@@ -85,6 +85,7 @@ object EditorRenderer {
             if (clip.lookId != "none" && !LookPresets.needsSplit(clip.lookId) && look.videoFilters.isNotBlank()) {
                 vFilters.add(look.videoFilters)
             }
+            vFilters.addAll(FfmpegUtils.colorGrade(clip.brightness, clip.contrast, clip.saturation, clip.temperature, clip.lutPath))
             if (clip.fadeIn > 0) vFilters.add("fade=t=in:st=0:d=${FfmpegUtils.sec(clip.fadeIn.toDouble())}")
             if (clip.fadeOut > 0 && segDur > clip.fadeOut) {
                 vFilters.add("fade=t=out:st=${FfmpegUtils.sec(segDur - clip.fadeOut)}:d=${FfmpegUtils.sec(clip.fadeOut.toDouble())}")
