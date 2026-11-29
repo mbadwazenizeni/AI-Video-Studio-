@@ -95,6 +95,15 @@ data class TimelineOverlay(
     val position: String = "br",
     val scale: Float = 0.3f,
     val opacity: Float = 1f,
+    /** Free-transform center X normalized 0..1; < 0 falls back to the anchor [position]. */
+    val x: Float = -1f,
+    /** Free-transform center Y normalized 0..1; < 0 falls back to the anchor [position]. */
+    val y: Float = -1f,
+    /** Rotation in degrees (clockwise). */
+    val rotation: Float = 0f,
     /** Optional keyframe animation for position/opacity (times relative to startSec). */
     val keyframes: List<Keyframe> = emptyList(),
-)
+) {
+    /** True when a free-transform position overrides the anchor preset. */
+    val hasFreePosition: Boolean get() = x >= 0f && y >= 0f
+}

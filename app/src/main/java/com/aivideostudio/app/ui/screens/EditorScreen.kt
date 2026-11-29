@@ -960,10 +960,21 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                             IconButton(onClick = { vm.removeOverlay(ov.id) }) { Icon(Icons.Outlined.Delete, contentDescription = "Remove", tint = Danger, modifier = Modifier.size(17.dp)) }
                         }
                         ParamField(
-                            ToolParam.Choice("pos", "Position", listOf("tl", "tr", "bl", "br", "center").map { com.aivideostudio.app.core.model.ParamOption(it, it.uppercase()) }, ov.position),
-                            ov.position, { v -> vm.updateOverlay(ov.id) { it.copy(position = v) } },
+                            ToolParam.Toggle("freepos", "Free position", false),
+                            ov.hasFreePosition.toString(),
+                            { v -> vm.updateOverlay(ov.id) { if (v.toBoolean()) it.copy(x = 0.5f, y = 0.5f) else it.copy(x = -1f, y = -1f) } },
                         )
+                        if (ov.hasFreePosition) {
+                            LabeledSlider("X position", ov.x, 0f, 1f, "", vm) { v -> vm.updateOverlay(ov.id) { it.copy(x = v) } }
+                            LabeledSlider("Y position", ov.y, 0f, 1f, "", vm) { v -> vm.updateOverlay(ov.id) { it.copy(y = v) } }
+                        } else {
+                            ParamField(
+                                ToolParam.Choice("pos", "Anchor", listOf("tl", "tr", "bl", "br", "center").map { com.aivideostudio.app.core.model.ParamOption(it, it.uppercase()) }, ov.position),
+                                ov.position, { v -> vm.updateOverlay(ov.id) { it.copy(position = v) } },
+                            )
+                        }
                         LabeledSlider("Size", ov.scale, 0.1f, 1f, "x", vm) { v -> vm.updateOverlay(ov.id) { it.copy(scale = v) } }
+                        LabeledSlider("Rotation", ov.rotation, -180f, 180f, "°", vm) { v -> vm.updateOverlay(ov.id) { it.copy(rotation = v) } }
                         LabeledSlider("Opacity", ov.opacity, 0.1f, 1f, "", vm) { v -> vm.updateOverlay(ov.id) { it.copy(opacity = v) } }
                         LabeledSlider("Start", ov.startSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s", vm) { v -> vm.updateOverlay(ov.id) { it.copy(startSec = v.toDouble()) } }
                         LabeledSlider("End (0 = whole)", ov.endSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s", vm) { v -> vm.updateOverlay(ov.id) { it.copy(endSec = v.toDouble()) } }
