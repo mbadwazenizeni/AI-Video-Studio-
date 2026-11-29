@@ -99,6 +99,7 @@ import com.aivideostudio.app.core.model.TimelineTiming
 import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.core.model.Transitions
 import com.aivideostudio.app.data.JobManager
+import com.aivideostudio.app.data.ProjectBundle
 import com.aivideostudio.app.engine.MediaProbe
 import com.aivideostudio.app.ui.components.MediaThumbnail
 import com.aivideostudio.app.ui.components.ParamField
@@ -474,6 +475,21 @@ class EditorViewModel : ViewModel() {
             }.onFailure {
                 errorMessage = it.message?.take(240) ?: "Could not save the project before export."
             }
+        }
+    }
+
+    /** Build a portable .aivs bundle of the current project and report its path. */
+    fun exportBundle(onReady: (String) -> Unit) {
+        val current = project.value
+        viewModelScope.launch {
+            runCatching {
+                val out = File(AppGraph.mediaRepository.newExportPath(current.name.ifBlank { "project" }, ProjectBundle.EXTENSION))
+                withContext(Dispatchers.IO) {
+                    ProjectBundle.export(current, out) { path -> File(path).takeIf { it.isFile } }
+                }
+                out.absolutePath
+            }.onSuccess(onReady)
+                .onFailure { errorMessage = "Could not export bundle: ${it.message}" }
         }
     }
 }
@@ -1198,6 +1214,19 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                     Text("Export video", fontWeight = FontWeight.Bold)
                 }
             }
+            OutlinedButton(
+                onClick = {
+                    vm.exportBundle { path ->
+                        runCatching { context.startActivity(Intent.createChooser(AppGraph.mediaRepository.shareIntent(path), "Share project bundle")) }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = project.clips.isNotEmpty() && !vm.busy,
+            ) { Text("Share project bundle (.aivs)") }
+            Text(
+                "A bundle packages the project and its media so you can back it up or move it to another device. Import it from the Projects screen.",
+                color = TextMid, style = MaterialTheme.typography.labelSmall,
+            )
             job?.let { j ->
                 Card(colors = CardDefaults.cardColors(containerColor = InkElevated)) {
                     Column(Modifier.padding(16.dp)) {

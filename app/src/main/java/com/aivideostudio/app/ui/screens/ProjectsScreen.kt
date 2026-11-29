@@ -40,8 +40,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
 import com.aivideostudio.app.AppGraph
 import com.aivideostudio.app.core.model.PlatformPreset
+import com.aivideostudio.app.data.ProjectBundle
 import com.aivideostudio.app.ui.components.EmptyState
 import com.aivideostudio.app.ui.components.MediaThumbnail
 import com.aivideostudio.app.ui.navigation.Routes
@@ -49,10 +54,14 @@ import com.aivideostudio.app.ui.theme.Cyan
 import com.aivideostudio.app.ui.theme.Danger
 import com.aivideostudio.app.ui.theme.InkElevated
 import com.aivideostudio.app.ui.theme.TextMid
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 
 @Composable
 fun ProjectsScreen(navController: NavHostController) {
@@ -62,6 +71,29 @@ fun ProjectsScreen(navController: NavHostController) {
     var pendingDelete by remember { mutableStateOf<com.aivideostudio.app.core.model.Project?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val dateFormat = SimpleDateFormat("d MMM yyyy · HH:mm", Locale.getDefault())
+    val context = LocalContext.current
+    val bundlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                runCatching {
+                    val temp = withContext(Dispatchers.IO) {
+                        val f = File.createTempFile("import_", ".aivs", context.cacheDir)
+                        context.contentResolver.openInputStream(uri)?.use { input -> f.outputStream().use { input.copyTo(it) } }
+                            ?: error("Cannot open the bundle file")
+                        f
+                    }
+                    val imported = withContext(Dispatchers.IO) {
+                        ProjectBundle.import(temp) { entry ->
+                            File(AppGraph.mediaRepository.workspaceDir, "${UUID.randomUUID().toString().take(8)}_${entry.substringAfterLast('/')}")
+                        }
+                    }
+                    AppGraph.projectStore.save(imported)
+                    temp.delete()
+                    navController.navigate(Routes.editor(imported.id))
+                }.onFailure { errorMessage = "Could not import bundle: ${it.message}" }
+            }
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp).verticalScroll(rememberScrollState())) {
         Text("Projects", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -72,6 +104,10 @@ fun ProjectsScreen(navController: NavHostController) {
             Icon(Icons.Outlined.Add, contentDescription = null)
             Spacer(Modifier.width(8.dp))
             Text("New Project", fontWeight = FontWeight.Bold)
+        }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = { bundlePicker.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth()) {
+            Text("Import project bundle (.aivs)")
         }
         Spacer(Modifier.height(16.dp))
         if (projects.isEmpty()) {
