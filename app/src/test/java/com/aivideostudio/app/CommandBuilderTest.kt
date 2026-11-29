@@ -52,6 +52,28 @@ class CommandBuilderTest {
         assertEquals("0:00:02.50", FfmpegUtils.assTimestamp(2.5))
     }
 
+    @Test fun subtitleTimestampParsingRejectsMalformedAndOutOfRangeValues() {
+        assertTrue(runCatching { FfmpegUtils.parseTimestamp("not-a-time") }.isFailure)
+        assertTrue(runCatching { FfmpegUtils.parseTimestamp("00:61:00,000") }.isFailure)
+        val parsed = TextCommands.parseSubtitles(
+            """1
+00:00:04,000 --> 00:00:02,000
+Reversed
+
+2
+bad --> 00:00:05,000
+Malformed
+
+3
+00:00:01,000 --> 00:00:02,000
+Valid
+""",
+        )
+        assertEquals(1, parsed.size)
+        assertEquals("Valid", parsed.single().text)
+        assertEquals(1, parsed.single().index)
+    }
+
     @Test fun srtParseAndWrite() {
         val srt = "1\n00:00:01,000 --> 00:00:03,000\nHello world\n\n2\n00:00:03,500 --> 00:00:06,000\nSecond line\n"
         val cues = TextCommands.parseSrt(srt)
