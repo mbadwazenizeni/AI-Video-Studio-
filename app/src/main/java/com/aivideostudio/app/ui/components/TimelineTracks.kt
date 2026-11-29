@@ -30,6 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -39,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.aivideostudio.app.core.model.Project
+import com.aivideostudio.app.core.model.TimelineSnapping
 import com.aivideostudio.app.core.model.TimelineTiming
 import com.aivideostudio.app.ui.theme.Cyan
 import com.aivideostudio.app.ui.theme.InkElevated
@@ -64,10 +67,21 @@ fun TimelineTracks(
     onMoveAudio: (String, Double) -> Unit,
     onMoveText: (String, Double, Double) -> Unit,
     onMoveOverlay: (String, Double, Double) -> Unit,
+    snappingEnabled: Boolean = true,
 ) {
     val duration = TimelineTiming.duration(project.clips).coerceAtLeast(1.0)
     // Precompute clip starts once per composition (O(n)) instead of per clip (O(n²)).
     val clipStarts = TimelineTiming.starts(project.clips)
+    val rulerStepForSnap = when {
+        duration > 180 -> 30
+        duration > 60 -> 10
+        else -> 5
+    }
+    val snapTargets = TimelineSnapping.targets(project.clips, playheadSec, rulerStepForSnap, duration)
+    val snapThresholdSec = (8f / pixelsPerSecond).toDouble()
+    val snapStart: (Double) -> Double = { t ->
+        if (snappingEnabled) TimelineSnapping.snap(t, snapTargets, snapThresholdSec) else t
+    }
     val timelineWidth = (duration.toFloat() * pixelsPerSecond).dp
     val density = LocalDensity.current
     val rulerStep = when {
@@ -163,7 +177,7 @@ fun TimelineTracks(
                         widthSec = visibleDuration,
                         pixelsPerSecond = pixelsPerSecond,
                         label = track.name.ifBlank { track.path.substringAfterLast('/') },
-                        onMove = { newStart -> onMoveAudio(track.id, newStart) },
+                        onMove = { newStart -> onMoveAudio(track.id, snapStart(newStart)) },
                         maxStartSec = (duration - visibleDuration).coerceAtLeast(0.0),
                     )
                 }
@@ -186,7 +200,7 @@ fun TimelineTracks(
                         color = Pink.copy(alpha = 0.75f),
                         label = text.text,
                         maxStartSec = (duration - blockDuration).coerceAtLeast(0.0),
-                        onMove = { newStart -> onMoveText(text.id, newStart, newStart + blockDuration) },
+                        onMove = { newStart -> val s = snapStart(newStart); onMoveText(text.id, s, s + blockDuration) },
                     )
                 }
             }
@@ -208,7 +222,7 @@ fun TimelineTracks(
                         color = InkElevated,
                         label = overlay.path.substringAfterLast('/'),
                         maxStartSec = (duration - blockDuration).coerceAtLeast(0.0),
-                        onMove = { newStart -> onMoveOverlay(overlay.id, newStart, newStart + blockDuration) },
+                        onMove = { newStart -> val s = snapStart(newStart); onMoveOverlay(overlay.id, s, s + blockDuration) },
                     )
                 }
             }
@@ -262,6 +276,7 @@ private fun WaveformBlock(
     val width = (widthSec.toFloat() * pixelsPerSecond).dp
     var dragOffsetPx by remember(audioPath) { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     if (width <= 0.dp) return
     Box(
         Modifier.offset(x = (startSec.toFloat() * pixelsPerSecond).dp)
@@ -273,6 +288,7 @@ private fun WaveformBlock(
                     onDragEnd = {
                         val moved = startSec + (dragOffsetPx / density.density / pixelsPerSecond).toDouble()
                         onMove(moved.coerceIn(0.0, maxStartSec))
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         dragOffsetPx = 0f
                     },
                     onDragCancel = { dragOffsetPx = 0f },
@@ -312,6 +328,7 @@ private fun PositionedBlock(
     val width = (widthSec.toFloat() * pixelsPerSecond).dp
     var dragOffsetPx by remember(id) { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
     if (width <= 0.dp) {
         TrackPlaceholder("No duration")
         return
@@ -326,6 +343,7 @@ private fun PositionedBlock(
                     onDragEnd = {
                         val moved = startSec + (dragOffsetPx / density.density / pixelsPerSecond).toDouble()
                         onMove(moved.coerceIn(0.0, maxStartSec))
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         dragOffsetPx = 0f
                     },
                     onDragCancel = { dragOffsetPx = 0f },

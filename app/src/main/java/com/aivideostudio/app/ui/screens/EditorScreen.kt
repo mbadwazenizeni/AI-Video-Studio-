@@ -518,6 +518,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     var selectedClipIndex by remember(project.id) { mutableStateOf(0) }
     var timelinePosition by remember(project.id) { mutableStateOf(0f) }
     var timelineZoom by remember(project.id) { mutableStateOf(48f) }
+    var snappingEnabled by remember(project.id) { mutableStateOf(true) }
     var seekRevision by remember(project.id) { mutableStateOf(0) }
     var isScrubbing by remember(project.id) { mutableStateOf(false) }
     val totalDuration = TimelineTiming.duration(project.clips)
@@ -651,6 +652,9 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                     )
                     Text("${timelineZoom.toInt()} px/s", color = Cyan, style = MaterialTheme.typography.labelSmall)
                     TextButton(onClick = { timelineZoom = 48f }) { Text("Reset") }
+                    TextButton(onClick = { snappingEnabled = !snappingEnabled }) {
+                        Text(if (snappingEnabled) "Snap: On" else "Snap: Off", color = if (snappingEnabled) Cyan else TextMid)
+                    }
                 }
                 TimelineTracks(
                     project = project,
@@ -678,9 +682,10 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                     onMoveAudio = { id, start -> vm.updateAudio(id) { it.copy(startSec = start) } },
                     onMoveText = { id, start, end -> vm.updateText(id) { it.copy(startSec = start, endSec = end) } },
                     onMoveOverlay = { id, start, end -> vm.updateOverlay(id) { it.copy(startSec = start, endSec = end) } },
+                    snappingEnabled = snappingEnabled,
                 )
                 Text(
-                    "Tap the time ruler to seek. The cyan line marks the playhead; drag audio, text, and overlay blocks to reposition them.",
+                    "Tap the time ruler to seek. The cyan line marks the playhead; drag audio, text, and overlay blocks to reposition them. Snapping pulls blocks to the playhead, clip edges, and ruler ticks.",
                     color = TextMid, style = MaterialTheme.typography.labelMedium,
                 )
             }
