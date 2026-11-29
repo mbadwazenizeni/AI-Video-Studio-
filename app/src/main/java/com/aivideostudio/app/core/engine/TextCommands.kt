@@ -3,11 +3,25 @@ package com.aivideostudio.app.core.engine
 import com.aivideostudio.app.core.model.CaptionCue
 import com.aivideostudio.app.core.model.TextAnimation
 import com.aivideostudio.app.core.model.TextStylePreset
+import com.aivideostudio.app.core.model.TimelineText
 
 /** Caption file generation (SRT/VTT/ASS), parsing, and text overlay builders. Pure Kotlin. */
 object TextCommands {
 
     // ── Caption file formats ───────────────────────────────────────────────
+
+    /** Convert timed timeline text to subtitle cues clipped to the video duration. */
+    fun timelineTextsToCues(texts: List<TimelineText>, durationSec: Double): List<CaptionCue> {
+        if (!durationSec.isFinite() || durationSec <= 0.0) return emptyList()
+        return texts.mapNotNull { text ->
+            if (text.text.isBlank() || !text.startSec.isFinite() || !text.endSec.isFinite()) return@mapNotNull null
+            val start = text.startSec.coerceAtLeast(0.0)
+            val requestedEnd = text.endSec.takeIf { it > text.startSec } ?: durationSec
+            val end = requestedEnd.coerceAtMost(durationSec)
+            if (end <= start) null else CaptionCue(0, start, end, text.text)
+        }.sortedBy { it.startSec }
+            .mapIndexed { index, cue -> cue.copy(index = index + 1) }
+    }
 
     fun toSrt(cues: List<CaptionCue>): String = buildString {
         cues.forEachIndexed { i, c ->
