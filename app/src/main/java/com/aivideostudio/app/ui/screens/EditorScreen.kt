@@ -22,6 +22,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
@@ -85,6 +87,7 @@ import com.aivideostudio.app.core.model.Project
 import com.aivideostudio.app.core.model.TextStyles
 import com.aivideostudio.app.core.model.TimelineAudio
 import com.aivideostudio.app.core.model.TimelineClip
+import com.aivideostudio.app.core.model.TimelineEditing
 import com.aivideostudio.app.core.model.TimelineOverlay
 import com.aivideostudio.app.core.model.TimelineText
 import com.aivideostudio.app.core.model.TimelineTiming
@@ -266,6 +269,20 @@ class EditorViewModel : ViewModel() {
         val clip = list.removeAt(fromIndex)
         list.add(toIndex, clip)
         p.copy(clips = list)
+    }
+
+    /** Split the given clip at the playhead into two adjacent clips (no-op at the edges). */
+    fun splitClipAtPlayhead(id: String, timelineSec: Double) = mutate { p ->
+        val index = p.clips.indexOfFirst { it.id == id }
+        val split = TimelineEditing.splitAt(p.clips, index, timelineSec)
+        if (split != null) p.copy(clips = split) else p
+    }
+
+    /** Duplicate a clip, inserting the copy directly after the original. */
+    fun duplicateClip(id: String) = mutate { p ->
+        val index = p.clips.indexOfFirst { it.id == id }
+        val duplicated = TimelineEditing.duplicate(p.clips, index)
+        if (duplicated != null) p.copy(clips = duplicated) else p
     }
 
     fun addAudio(uri: Uri) {
@@ -648,6 +665,37 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                             IconButton(onClick = { vm.removeClip(clip.id) }) { Icon(Icons.Outlined.Delete, contentDescription = "Remove", tint = Danger, modifier = Modifier.size(17.dp)) }
                         }
                         if (index == selectedIndex) {
+                            val clipStartSec = TimelineTiming.clipStart(project.clips, index)
+                            val localPlayhead = timelinePosition.toDouble() - clipStartSec
+                            val canSplit = localPlayhead >= TimelineEditing.MIN_SPLIT_SEGMENT &&
+                                localPlayhead <= clip.effectiveDuration - TimelineEditing.MIN_SPLIT_SEGMENT
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        vm.splitClipAtPlayhead(clip.id, timelinePosition.toDouble())
+                                        // Select the newly created right-hand part so it can be edited or removed.
+                                        selectedClipIndex = index + 1
+                                        seekRevision++
+                                    },
+                                    enabled = canSplit,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Outlined.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Split")
+                                }
+                                OutlinedButton(
+                                    onClick = { vm.duplicateClip(clip.id) },
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Duplicate")
+                                }
+                            }
+                            if (!canSplit) {
+                                Text("Move the playhead inside this clip to split it.", color = TextMid, style = MaterialTheme.typography.labelSmall)
+                            }
                             if (clip.kind == MediaKind.VIDEO && clip.durationSec > 0) {
                                 Text("Trim · drag either handle", color = TextMid, style = MaterialTheme.typography.labelMedium)
                                 val duration = clip.durationSec.toFloat()
