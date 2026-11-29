@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
@@ -69,6 +70,8 @@ import com.aivideostudio.app.AppGraph
 import com.aivideostudio.app.core.model.AiCatalog
 import com.aivideostudio.app.core.model.AiJob
 import com.aivideostudio.app.core.model.MediaKind
+import com.aivideostudio.app.core.model.TimelineHandoff
+import com.aivideostudio.app.core.model.TimelineTarget
 import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.data.AppSettings
 import com.aivideostudio.app.data.JobManager
@@ -84,9 +87,11 @@ import com.aivideostudio.app.ui.theme.Ink
 import com.aivideostudio.app.ui.theme.InkElevated
 import com.aivideostudio.app.ui.theme.Success
 import com.aivideostudio.app.ui.theme.TextMid
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class AiServiceViewModel : ViewModel() {
@@ -242,6 +247,41 @@ class AiServiceViewModel : ViewModel() {
             statusText = ""
         }
     }
+
+    /**
+     * Hands the generated result into the editor as the appropriate track: a video
+     * becomes a timeline clip, music becomes an audio track, and a photo becomes an
+     * overlay. Creates a new project named after the service and invokes [onAdded]
+     * with its id so the caller can navigate into the editor.
+     */
+    fun addToTimeline(serviceTitle: String, isTextResult: Boolean, onAdded: (String) -> Unit) {
+        val path = localOutput ?: return
+        val target = TimelineHandoff.targetFor(path, isTextResult) ?: return
+        viewModelScope.launch {
+            try {
+                val project = withContext(Dispatchers.IO) {
+                    val probe = AppGraph.mediaRepository.probe(path)
+                    when (target) {
+                        TimelineTarget.VIDEO_TRACK -> AppGraph.projectStore.create(
+                            "$serviceTitle edit",
+                            clips = listOf(probe.toClip()),
+                        )
+                        TimelineTarget.AUDIO_TRACK -> AppGraph.projectStore.create(
+                            "$serviceTitle edit",
+                            audio = listOf(probe.toAudio()),
+                        )
+                        TimelineTarget.OVERLAY -> AppGraph.projectStore.create(
+                            "$serviceTitle edit",
+                            overlays = listOf(probe.toOverlay(startSec = 0.0, durationSec = 4.0)),
+                        )
+                    }
+                }
+                onAdded(project.id)
+            } catch (e: Exception) {
+                error = "Couldn't add to timeline: ${e.message}"
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -395,6 +435,16 @@ fun AiServiceScreen(navController: NavHostController, serviceId: String) {
                                     Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Share")
+                                }
+                            }
+                            if (TimelineHandoff.targetFor(path, spec.textResult) != null) {
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(onClick = {
+                                    vm.addToTimeline(spec.title, spec.textResult) { id -> navController.navigate(Routes.editor(id)) }
+                                }) {
+                                    Icon(Icons.Outlined.Movie, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Add to timeline")
                                 }
                             }
                         }
