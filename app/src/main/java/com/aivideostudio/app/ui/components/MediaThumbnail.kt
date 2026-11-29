@@ -1,8 +1,5 @@
 package com.aivideostudio.app.ui.components
 
-import android.graphics.Bitmap
-import android.media.MediaMetadataRetriever
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
@@ -14,15 +11,14 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
 import com.aivideostudio.app.core.model.MediaKind
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.aivideostudio.app.engine.ThumbnailCache
 import java.io.File
 
-/** Lightweight poster frame for imported local media, generated off the UI thread. */
+/** Lightweight poster frame for imported local media, disk-cached for video. */
 @Composable
 fun MediaThumbnail(path: String, kind: MediaKind, modifier: Modifier = Modifier) {
     when {
@@ -33,35 +29,16 @@ fun MediaThumbnail(path: String, kind: MediaKind, modifier: Modifier = Modifier)
             modifier = modifier.background(Color(0xFF12121C)),
         )
         kind == MediaKind.VIDEO -> {
-            val bitmap by produceState<Bitmap?>(null, path) {
-                value = withContext(Dispatchers.IO) {
-                    if (!File(path).exists()) return@withContext null
-                    val retriever = MediaMetadataRetriever()
-                    try {
-                        retriever.setDataSource(path)
-                        val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                        if (frame != null && (frame.width > 360 || frame.height > 240)) {
-                            val scale = minOf(360f / frame.width, 240f / frame.height, 1f)
-                            Bitmap.createScaledBitmap(
-                                frame,
-                                (frame.width * scale).toInt().coerceAtLeast(1),
-                                (frame.height * scale).toInt().coerceAtLeast(1),
-                                true,
-                            ).also { if (it !== frame) frame.recycle() }
-                        } else frame
-                    } catch (_: Exception) {
-                        null
-                    } finally {
-                        runCatching { retriever.release() }
-                    }
-                }
+            val context = LocalContext.current
+            val file by produceState<File?>(null, path) {
+                value = ThumbnailCache.thumbnailFor(context, path)
             }
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap!!.asImageBitmap(),
+            if (file != null) {
+                AsyncImage(
+                    model = file,
                     contentDescription = "Video thumbnail",
                     contentScale = ContentScale.Crop,
-                    modifier = modifier,
+                    modifier = modifier.background(Color(0xFF12121C)),
                 )
             } else {
                 Box(modifier.background(Color(0xFF12121C)), contentAlignment = Alignment.Center) {
