@@ -70,12 +70,17 @@ import com.aivideostudio.app.AppGraph
 import com.aivideostudio.app.core.model.AiCatalog
 import com.aivideostudio.app.core.model.AiJob
 import com.aivideostudio.app.core.model.MediaKind
+import com.aivideostudio.app.core.model.Project
+import com.aivideostudio.app.core.model.TimelineAudio
+import com.aivideostudio.app.core.model.TimelineClip
 import com.aivideostudio.app.core.model.TimelineHandoff
+import com.aivideostudio.app.core.model.TimelineOverlay
 import com.aivideostudio.app.core.model.TimelineTarget
 import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.data.AppSettings
 import com.aivideostudio.app.data.JobManager
 import com.aivideostudio.app.data.remote.AuthState
+import com.aivideostudio.app.engine.MediaProbe
 import com.aivideostudio.app.ui.components.ParamField
 import com.aivideostudio.app.ui.components.aiArt
 import com.aivideostudio.app.ui.components.SectionHeader
@@ -87,12 +92,11 @@ import com.aivideostudio.app.ui.theme.Ink
 import com.aivideostudio.app.ui.theme.InkElevated
 import com.aivideostudio.app.ui.theme.Success
 import com.aivideostudio.app.ui.theme.TextMid
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 class AiServiceViewModel : ViewModel() {
     var prompt by mutableStateOf("")
@@ -259,23 +263,43 @@ class AiServiceViewModel : ViewModel() {
         val target = TimelineHandoff.targetFor(path, isTextResult) ?: return
         viewModelScope.launch {
             try {
-                val project = withContext(Dispatchers.IO) {
-                    val probe = AppGraph.mediaRepository.probe(path)
-                    when (target) {
-                        TimelineTarget.VIDEO_TRACK -> AppGraph.projectStore.create(
-                            "$serviceTitle edit",
-                            clips = listOf(probe.toClip()),
-                        )
-                        TimelineTarget.AUDIO_TRACK -> AppGraph.projectStore.create(
-                            "$serviceTitle edit",
-                            audio = listOf(probe.toAudio()),
-                        )
-                        TimelineTarget.OVERLAY -> AppGraph.projectStore.create(
-                            "$serviceTitle edit",
-                            overlays = listOf(probe.toOverlay(startSec = 0.0, durationSec = 4.0)),
-                        )
-                    }
+                val info = MediaProbe.probe(path)
+                val now = System.currentTimeMillis()
+                val name = File(path).name
+                val project = when (target) {
+                    TimelineTarget.VIDEO_TRACK -> Project(
+                        id = UUID.randomUUID().toString(), name = "$serviceTitle edit",
+                        createdAt = now, updatedAt = now,
+                        clips = listOf(
+                            TimelineClip(
+                                id = UUID.randomUUID().toString(), path = path,
+                                kind = info.kind,
+                                durationSec = if (info.kind == MediaKind.IMAGE) 4.0 else info.durationSec,
+                            ),
+                        ),
+                    )
+                    TimelineTarget.AUDIO_TRACK -> Project(
+                        id = UUID.randomUUID().toString(), name = "$serviceTitle edit",
+                        createdAt = now, updatedAt = now,
+                        audioTracks = listOf(
+                            TimelineAudio(
+                                id = UUID.randomUUID().toString(), path = path, name = name,
+                                durationSec = info.durationSec,
+                            ),
+                        ),
+                    )
+                    TimelineTarget.OVERLAY -> Project(
+                        id = UUID.randomUUID().toString(), name = "$serviceTitle edit",
+                        createdAt = now, updatedAt = now,
+                        overlays = listOf(
+                            TimelineOverlay(
+                                id = UUID.randomUUID().toString(), path = path,
+                                kind = MediaKind.IMAGE, startSec = 0.0, endSec = 4.0,
+                            ),
+                        ),
+                    )
                 }
+                AppGraph.projectStore.save(project)
                 onAdded(project.id)
             } catch (e: Exception) {
                 error = "Couldn't add to timeline: ${e.message}"
