@@ -59,12 +59,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
-import androidx.media3.common.PlaybackParameters
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
-import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -101,6 +95,7 @@ import com.aivideostudio.app.core.model.Transitions
 import com.aivideostudio.app.data.JobManager
 import com.aivideostudio.app.data.ProjectBundle
 import com.aivideostudio.app.engine.MediaProbe
+import com.aivideostudio.app.ui.components.CompositePreview
 import com.aivideostudio.app.ui.components.MediaThumbnail
 import com.aivideostudio.app.ui.components.ParamField
 import com.aivideostudio.app.ui.components.SectionHeader
@@ -559,8 +554,6 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     val totalDuration = TimelineTiming.duration(project.clips)
     val selectedIndex = selectedClipIndex.coerceIn(0, (project.clips.size - 1).coerceAtLeast(0))
     val selectedClip = project.clips.getOrNull(selectedIndex)
-    val selectedOffset = TimelineTiming.clipStart(project.clips, selectedIndex)
-    val previewPosition = (timelinePosition.toDouble() - selectedOffset).coerceIn(0.0, selectedClip?.effectiveDuration ?: 0.0)
     val exportPreset = PlatformPreset.byId(project.platformId)
     val exportLongEdge = when (project.exportResolution) { "720" -> 720; "1080" -> 1080; "2160" -> 2160; else -> 0 }
     val exportScale = if (exportLongEdge > 0) minOf(1.0, exportLongEdge.toDouble() / maxOf(exportPreset.defaultW, exportPreset.defaultH)) else 1.0
@@ -622,11 +615,12 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
             )
 
             // A focused preview and clip strip put the primary editing loop above the detailed controls.
-            selectedClip?.let { clip ->
-                EditorClipPreview(clip, previewPosition, seekRevision, isScrubbing) { clipPosition ->
-                    timelinePosition = (selectedOffset + clipPosition).toFloat()
-                }
-            } ?: EmptyEditorPreview()
+            CompositePreview(
+                project = project,
+                timelinePositionSec = timelinePosition.toDouble(),
+                seekRevision = seekRevision,
+                isScrubbing = isScrubbing,
+            ) { position -> timelinePosition = position.toFloat() }
             SectionHeader("Timeline", "${"%.1f".format(totalDuration)} sec")
             if (project.clips.isEmpty()) {
                 Text("Add a video or photo to begin building your timeline.", color = TextMid, style = MaterialTheme.typography.bodyMedium)
@@ -1322,81 +1316,6 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     }
 }
 
-@Composable
-private fun EditorClipPreview(
-    clip: TimelineClip,
-    seekToSec: Double,
-    seekRevision: Int,
-    isScrubbing: Boolean,
-    onPositionChanged: (Double) -> Unit,
-) {
-    val context = LocalContext.current
-    val file = remember(clip.path) { File(clip.path) }
-    val player = remember(clip.path, clip.trimStart, clip.effectiveEnd, clip.speed) {
-        if (clip.kind == MediaKind.VIDEO && file.exists()) {
-            ExoPlayer.Builder(context).build().apply {
-                val startMs = (clip.trimStart * 1_000).toLong().coerceAtLeast(0)
-                val endMs = (clip.effectiveEnd * 1_000).toLong().coerceAtLeast(startMs + 1)
-                val mediaItem = MediaItem.Builder()
-                    .setUri(file.absolutePath)
-                    .setClippingConfiguration(
-                        MediaItem.ClippingConfiguration.Builder()
-                            .setStartPositionMs(startMs)
-                            .setEndPositionMs(endMs)
-                            .build(),
-                    )
-                    .build()
-                setMediaItem(mediaItem)
-                prepare()
-                setPlaybackParameters(PlaybackParameters(clip.speed))
-                playWhenReady = false
-            }
-        } else null
-    }
-    DisposableEffect(player) {
-        onDispose { player?.release() }
-    }
-    LaunchedEffect(player, seekRevision) {
-        player?.seekTo((seekToSec * clip.speed * 1_000).toLong().coerceAtLeast(0))
-    }
-    LaunchedEffect(player, isScrubbing) {
-        if (isScrubbing) player?.pause()
-        while (isActive) {
-            if (!isScrubbing && player?.isPlaying == true) {
-                onPositionChanged((player.currentPosition / 1_000.0 / clip.speed).coerceAtLeast(0.0))
-            }
-            delay(200)
-        }
-    }
-
-    Card(colors = CardDefaults.cardColors(containerColor = InkElevated), modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("CLIP PREVIEW", color = Cyan, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                Text("${"%.1f".format(clip.trimStart)}–${"%.1f".format(clip.effectiveEnd)} sec", color = TextMid, style = MaterialTheme.typography.labelMedium)
-            }
-            when {
-                !file.exists() -> Box(Modifier.fillMaxWidth().height(220.dp).background(Color.Black), contentAlignment = Alignment.Center) {
-                    Text("Source media is missing", color = TextMid)
-                }
-                clip.kind == MediaKind.IMAGE -> AsyncImage(
-                    model = file,
-                    contentDescription = "Preview of ${file.name}",
-                    modifier = Modifier.fillMaxWidth().height(220.dp).background(Color.Black),
-                )
-                player != null -> AndroidView(
-                    factory = { ctx -> PlayerView(ctx).apply { this.player = player; useController = true } },
-                    update = { it.player = player },
-                    modifier = Modifier.fillMaxWidth().height(220.dp).background(Color.Black),
-                )
-                else -> Box(Modifier.fillMaxWidth().height(220.dp).background(Color.Black), contentAlignment = Alignment.Center) {
-                    Text("Preview is not available for this media type", color = TextMid)
-                }
-            }
-        }
-    }
-}
-
 private fun formatBytes(bytes: Long): String {
     if (bytes < 1_000_000) return "${(bytes / 1_000).coerceAtLeast(0)} KB"
     return "${"%.1f".format(bytes / 1_000_000.0)} MB"
@@ -1404,18 +1323,6 @@ private fun formatBytes(bytes: Long): String {
 
 private fun clipIndexAtTime(clips: List<TimelineClip>, positionSec: Double): Int =
     TimelineTiming.clipIndexAtTime(clips, positionSec)
-
-@Composable
-private fun EmptyEditorPreview() {
-    Card(colors = CardDefaults.cardColors(containerColor = InkElevated), modifier = Modifier.fillMaxWidth()) {
-        Box(
-            Modifier.fillMaxWidth().height(180.dp).background(Color.Black.copy(alpha = 0.35f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("Your video preview will appear here", color = TextMid, style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
 
 @Composable
 private fun LabeledSlider(
