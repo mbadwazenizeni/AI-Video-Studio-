@@ -66,7 +66,10 @@ import coil.compose.AsyncImage
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -101,6 +104,7 @@ import com.aivideostudio.app.ui.theme.InkElevated
 import com.aivideostudio.app.ui.theme.Success
 import com.aivideostudio.app.ui.theme.TextMid
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
@@ -124,9 +128,20 @@ class EditorViewModel : ViewModel() {
         private set
     private val undoHistory = mutableListOf<Project>()
     private val redoHistory = mutableListOf<Project>()
-    private var pendingSave: kotlinx.coroutines.Job? = null
     private var editGestureBefore: Project? = null
     private var loaded = false
+
+    // Autosave lives on its own scope (not viewModelScope) so the final flush in onCleared
+    // still runs after viewModelScope is cancelled. The scope is cancelled once flushed.
+    private val autosaveScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + Dispatchers.Default
+    )
+    private val autosave = com.aivideostudio.app.data.AutosaveScheduler(
+        scope = autosaveScope,
+        debounceMillis = 350,
+        save = { AppGraph.projectStore.save(it) },
+        onError = { errorMessage = it.message?.take(240) ?: "Could not save this project." },
+    )
 
     fun load(projectId: String?) {
         if (loaded) return
@@ -186,13 +201,21 @@ class EditorViewModel : ViewModel() {
         persist(next)
     }
 
-    private fun persist(value: Project) {
-        pendingSave?.cancel()
-        pendingSave = viewModelScope.launch {
-            delay(350)
-            runCatching { AppGraph.projectStore.save(value) }
-                .onFailure { errorMessage = it.message?.take(240) ?: "Could not save this project." }
+    private fun persist(value: Project) = autosave.schedule(value)
+
+    /** Persist any pending edit immediately — used on back navigation and when backgrounding. */
+    fun flushSave() {
+        autosaveScope.launch { autosave.flush() }
+    }
+
+    override fun onCleared() {
+        // Flush on a scope that outlives viewModelScope so the last edit is never dropped,
+        // then tear the scope down. flush() is idempotent, so a prior flushSave() makes this a no-op.
+        autosaveScope.launch {
+            autosave.flush()
+            autosaveScope.cancel()
         }
+        super.onCleared()
     }
 
     fun rename(name: String) = mutate { it.copy(name = name) }
@@ -391,6 +414,18 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     val context = LocalContext.current
     val vm: EditorViewModel = viewModel()
     vm.load(projectId)
+
+    // Flush the debounced autosave when the editor stops (backgrounding / navigating away),
+    // so the last edit survives even if the user leaves within the debounce window.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, vm) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) vm.flushSave()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val project by vm.project.collectAsStateWithLifecycle()
     val jobs by JobManager.jobs.collectAsStateWithLifecycle()
     val job = jobs.firstOrNull { it.id == vm.activeJobId }
@@ -456,7 +491,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
             TopAppBar(
                 title = { Text("Timeline Editor") },
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    IconButton(onClick = { vm.flushSave(); navController.popBackStack() }) {
                         Icon(Icons.Outlined.ArrowBack, contentDescription = "Back")
                     }
                 },

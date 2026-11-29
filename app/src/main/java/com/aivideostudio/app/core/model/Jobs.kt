@@ -17,6 +17,8 @@ data class MediaJob(
     val stage: String = "",
     val inputPaths: List<String> = emptyList(),
     val params: Map<String, String> = emptyMap(),
+    /** Enqueue-time serialized [Project] for timeline renders, isolating them from later edits. */
+    val projectSnapshot: String? = null,
     val outputPath: String? = null,
     val outputPaths: List<String> = emptyList(),
     val error: String? = null,
