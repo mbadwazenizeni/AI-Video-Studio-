@@ -73,6 +73,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import com.aivideostudio.app.AppGraph
 import com.aivideostudio.app.core.engine.TextCommands
+import com.aivideostudio.app.core.model.CaptionCue
 import com.aivideostudio.app.core.model.FitMode
 import com.aivideostudio.app.core.model.JobStatus
 import com.aivideostudio.app.core.model.LookPresets
@@ -100,10 +101,12 @@ import com.aivideostudio.app.ui.theme.Ink
 import com.aivideostudio.app.ui.theme.InkElevated
 import com.aivideostudio.app.ui.theme.Success
 import com.aivideostudio.app.ui.theme.TextMid
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -297,6 +300,37 @@ class EditorViewModel : ViewModel() {
 
     fun reportError(message: String) {
         errorMessage = message.take(240)
+    }
+
+    fun exportCaptions(onReady: (String) -> Unit) {
+        val current = project.value
+        val duration = TimelineTiming.duration(current.clips)
+        val cues = current.texts
+            .sortedBy { it.startSec }
+            .mapIndexed { index, text ->
+                CaptionCue(
+                    index = index + 1,
+                    startSec = text.startSec,
+                    endSec = text.endSec.takeIf { it > text.startSec } ?: duration,
+                    text = text.text,
+                )
+            }
+            .filter { it.text.isNotBlank() && it.endSec > it.startSec }
+        if (cues.isEmpty()) {
+            errorMessage = "Add timed text captions before exporting an SRT file."
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    val path = AppGraph.mediaRepository.newExportPath("${current.name}_captions", "srt")
+                    File(path).writeText(TextCommands.toSrt(cues))
+                    path
+                }
+            }.onSuccess(onReady).onFailure {
+                errorMessage = it.message?.take(240) ?: "Could not export the subtitle file."
+            }
+        }
     }
 
     fun updateText(id: String, transform: (TimelineText) -> TimelineText) =
@@ -704,6 +738,21 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Import SRT captions")
+            }
+            OutlinedButton(
+                onClick = {
+                    vm.exportCaptions { path ->
+                        runCatching {
+                            context.startActivity(Intent.createChooser(AppGraph.mediaRepository.shareIntent(path), "Share captions"))
+                        }.onFailure { vm.reportError(it.message ?: "Could not open the share sheet.") }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = project.texts.isNotEmpty() && totalDuration > 0.0,
+            ) {
+                Icon(Icons.Outlined.TextFields, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Export captions as SRT")
             }
             project.texts.forEach { text ->
                 Card(colors = CardDefaults.cardColors(containerColor = InkElevated), modifier = Modifier.fillMaxWidth()) {
