@@ -58,12 +58,20 @@ object EditorRenderer {
             segmentInfos.add(MediaInfo(segPath, MediaKind.VIDEO, durationSec = segDur, width = w, height = h, audioCodec = "aac"))
 
             val args = mutableListOf("-y", "-hide_banner", "-nostdin")
-            val isImage = clip.kind == MediaKind.IMAGE
+            // A freeze-frame clip renders a single extracted video frame as a still.
+            val frozen = clip.isFrozen && clip.kind == MediaKind.VIDEO
+            val inputPath = if (frozen) "$workDir/freeze_$i.jpg" else clip.path
+            if (frozen) {
+                steps.add(CommandStep("Extracting freeze frame ${i + 1}",
+                    listOf("-y", "-hide_banner", "-nostdin", "-ss", FfmpegUtils.sec(clip.freezeAtSec), "-i", clip.path,
+                        "-frames:v", "1", "-q:v", "2", inputPath), 0.02f))
+            }
+            val isImage = clip.kind == MediaKind.IMAGE || frozen
             if (isImage) {
-                args.addAll(listOf("-loop", "1", "-t", FfmpegUtils.sec(segDur), "-i", clip.path))
+                args.addAll(listOf("-loop", "1", "-t", FfmpegUtils.sec(segDur), "-i", inputPath))
             } else {
                 if (clip.trimStart > 0) args.addAll(listOf("-ss", FfmpegUtils.sec(clip.trimStart)))
-                args.addAll(listOf("-i", clip.path))
+                args.addAll(listOf("-i", inputPath))
                 val sourceDur = clip.effectiveEnd - clip.trimStart
                 if (sourceDur > 0) args.addAll(listOf("-t", FfmpegUtils.sec(sourceDur)))
             }
@@ -71,6 +79,7 @@ object EditorRenderer {
             if (!hasAudio) args.addAll(listOf("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"))
 
             val vFilters = mutableListOf<String>()
+            if (!isImage && clip.reverse) vFilters.add("reverse")
             if (!isImage && clip.speed != 1f) vFilters.add("setpts=PTS/${FfmpegUtils.num(clip.speed)}")
             val look = LookPresets.byId(clip.lookId)
             if (clip.lookId != "none" && !LookPresets.needsSplit(clip.lookId) && look.videoFilters.isNotBlank()) {
@@ -99,6 +108,7 @@ object EditorRenderer {
             }
 
             val aFilters = mutableListOf<String>()
+            if (!isImage && clip.reverse && hasAudio) aFilters.add("areverse")
             if (!isImage && clip.speed != 1f) aFilters.add(FfmpegUtils.atempoChain(clip.speed))
             if (clip.volume != 1f) aFilters.add("volume=${FfmpegUtils.num(clip.volume)}")
             if (clip.fadeIn > 0) aFilters.add("afade=t=in:st=0:d=${FfmpegUtils.sec(clip.fadeIn.toDouble())}")
@@ -142,7 +152,16 @@ object EditorRenderer {
             val mixedPath = "$workDir/mixed.mp4"
             val args = mutableListOf("-y", "-hide_banner", "-nostdin", "-i", current)
             project.audioTracks.forEach { args.addAll(listOf("-i", it.path)) }
-            val fc = StringBuilder("[0:a]volume=1.0[base];")
+            val duckingIndices = project.audioTracks.indices.filter { project.audioTracks[it].ducking }
+            val fc = StringBuilder()
+            // Base (voice) audio. When any track ducks, split it to feed the sidechains.
+            if (duckingIndices.isEmpty()) {
+                fc.append("[0:a]volume=1.0[base];")
+            } else {
+                val splitLabels = StringBuilder("[base]")
+                duckingIndices.forEachIndexed { j, _ -> splitLabels.append("[sc$j]") }
+                fc.append("[0:a]volume=1.0,aformat=sample_rates=44100:channel_layouts=stereo,asplit=${duckingIndices.size + 1}$splitLabels;")
+            }
             val labels = StringBuilder("[base]")
             project.audioTracks.forEachIndexed { k, track ->
                 val delayMs = (track.startSec * 1000).toLong().coerceAtLeast(0)
@@ -157,6 +176,7 @@ object EditorRenderer {
                     chain.add(trim)
                     chain.add("asetpts=PTS-STARTPTS")
                 }
+                if (track.denoise) chain.add("afftdn=nr=12:nf=-30,highpass=f=80")
                 chain.add("volume=${FfmpegUtils.num(track.volume)}")
                 if (track.fadeIn > 0) {
                     val fadeInDuration = if (effectiveDuration > 0.0) minOf(track.fadeIn.toDouble(), effectiveDuration) else track.fadeIn.toDouble()
@@ -165,9 +185,17 @@ object EditorRenderer {
                 if (track.fadeOut > 0 && effectiveDuration > track.fadeOut) {
                     chain.add("afade=t=out:st=${FfmpegUtils.sec(effectiveDuration - track.fadeOut)}:d=${FfmpegUtils.sec(track.fadeOut)}")
                 }
+                if (track.loudnorm) chain.add("loudnorm=I=-14:TP=-1.5:LRA=11")
+                chain.add("aformat=sample_rates=44100:channel_layouts=stereo")
                 chain.add("adelay=$delayMs|$delayMs")
                 fc.append("[${k + 1}:a]").append(chain.joinToString(",")).append("[t$k];")
-                labels.append("[t$k]")
+                if (track.ducking) {
+                    val j = duckingIndices.indexOf(k)
+                    fc.append("[t$k][sc$j]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=300:makeup=1[d$k];")
+                    labels.append("[d$k]")
+                } else {
+                    labels.append("[t$k]")
+                }
             }
             fc.append(labels).append("amix=inputs=${project.audioTracks.size + 1}:duration=first:normalize=0,alimiter=limit=0.95[aout]")
             args.addAll(listOf("-filter_complex", fc.toString(), "-map", "0:v", "-map", "[aout]", "-c:v", "copy"))
