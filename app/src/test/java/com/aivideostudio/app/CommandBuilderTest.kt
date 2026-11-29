@@ -294,7 +294,7 @@ Final cue
                 TimelineClip("c2", "/b.jpg", MediaKind.IMAGE, 0.0, 0.0, 0.0),
             ),
             audioTracks = listOf(com.aivideostudio.app.core.model.TimelineAudio("t1", "/music.mp3", durationSec = 30.0, trimStart = 3.0, trimEnd = 20.0, startSec = 0.0, volume = 0.6f, fadeIn = 1f, fadeOut = 2f)),
-            texts = listOf(com.aivideostudio.app.core.model.TimelineText("x1", "Hello", "viral_bold", 0.0, 0.0, "bottom")),
+            texts = listOf(com.aivideostudio.app.core.model.TimelineText("x1", "Hello", "minimal", 0.0, 0.0, "bottom")),
             platformId = "tiktok",
         )
         val infos = mapOf("/a.mp4" to videoInfo.copy(path = "/a.mp4"), "/b.jpg" to MediaInfo("/b.jpg", MediaKind.IMAGE, width = 1080, height = 1080))

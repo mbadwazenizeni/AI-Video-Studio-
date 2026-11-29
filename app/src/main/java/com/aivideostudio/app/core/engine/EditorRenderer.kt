@@ -1,5 +1,6 @@
 package com.aivideostudio.app.core.engine
 
+import com.aivideostudio.app.core.model.CaptionCue
 import com.aivideostudio.app.core.model.Easing
 import com.aivideostudio.app.core.model.FitMode
 import com.aivideostudio.app.core.model.Keyframe
@@ -10,6 +11,7 @@ import com.aivideostudio.app.core.model.MediaInfo
 import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.Project
+import com.aivideostudio.app.core.model.TextAnimation
 import com.aivideostudio.app.core.model.TextStyles
 import com.aivideostudio.app.core.model.TimelineTiming
 
@@ -206,38 +208,57 @@ object EditorRenderer {
             current = mixedPath
         }
 
-        // 4 ── Burn text overlays (drawtext chain).
+        // 4 ── Burn text overlays: static titles via drawtext, animated titles via the ASS engine.
         if (project.texts.isNotEmpty()) {
-            val textedPath = "$workDir/texted.mp4"
-            val args = mutableListOf("-y", "-hide_banner", "-nostdin", "-i", current)
-            val filters = mutableListOf<String>()
-            project.texts.forEachIndexed { k, t ->
-                val style = TextStyles.byId(t.styleId)
-                val textFile = "$workDir/text_$k.txt"
-                val content = if (style.uppercase) t.text.uppercase() else t.text
-                steps.add(CommandStep("Preparing text ${k + 1}", listOf("__WRITE_FILE__", textFile, content), 0.005f))
-                val size = (h * 0.055 * style.sizeFactor * t.sizeFactor).toInt().coerceAtLeast(12)
-                val y = when (t.position) { "top" -> "h*0.08"; "center" -> "(h-text_h)/2"; else -> "h-text_h-h*0.10" }
-                val parts = mutableListOf<String>()
-                fontFileFor(style.fontAsset)?.let { parts.add("fontfile=$it") }
-                parts.add("textfile=$textFile")
-                parts.add("fontsize=$size")
-                parts.add("fontcolor=${FfmpegUtils.assColorToHex(style.primaryColor)}")
-                parts.add("borderw=${style.outline.toInt().coerceAtLeast(0)}")
-                parts.add("bordercolor=${FfmpegUtils.assColorToHex(style.outlineColor)}")
-                parts.add("x=(w-text_w)/2")
-                parts.add("y=$y")
-                parts.add("line_spacing=8")
-                if (style.borderStyle == 3) { parts.add("box=1"); parts.add("boxcolor=black@0.55"); parts.add("boxborderw=18") }
-                val end = if (t.endSec > 0) t.endSec else totalDur
-                parts.add("enable='between(t,${FfmpegUtils.sec(t.startSec)},${FfmpegUtils.sec(end)})'")
-                filters.add("drawtext=" + parts.joinToString(":"))
+            val staticTexts = project.texts.filter { TextCommands.effectiveAnimation(it, TextStyles.byId(it.styleId)) == TextAnimation.NONE }
+            val animatedTexts = project.texts.filter { TextCommands.effectiveAnimation(it, TextStyles.byId(it.styleId)) != TextAnimation.NONE }
+            if (staticTexts.isNotEmpty()) {
+                val textedPath = "$workDir/texted.mp4"
+                val args = mutableListOf("-y", "-hide_banner", "-nostdin", "-i", current)
+                val filters = mutableListOf<String>()
+                staticTexts.forEachIndexed { k, t ->
+                    val style = TextStyles.byId(t.styleId)
+                    val textFile = "$workDir/text_$k.txt"
+                    val content = if (style.uppercase) t.text.uppercase() else t.text
+                    steps.add(CommandStep("Preparing text ${k + 1}", listOf("__WRITE_FILE__", textFile, content), 0.005f))
+                    val size = (h * 0.055 * style.sizeFactor * t.sizeFactor).toInt().coerceAtLeast(12)
+                    val y = when (t.position) { "top" -> "h*0.08"; "center" -> "(h-text_h)/2"; else -> "h-text_h-h*0.10" }
+                    val parts = mutableListOf<String>()
+                    fontFileFor(style.fontAsset)?.let { parts.add("fontfile=$it") }
+                    parts.add("textfile=$textFile")
+                    parts.add("fontsize=$size")
+                    parts.add("fontcolor=${FfmpegUtils.assColorToHex(style.primaryColor)}")
+                    parts.add("borderw=${style.outline.toInt().coerceAtLeast(0)}")
+                    parts.add("bordercolor=${FfmpegUtils.assColorToHex(style.outlineColor)}")
+                    parts.add("x=(w-text_w)/2")
+                    parts.add("y=$y")
+                    parts.add("line_spacing=8")
+                    if (style.borderStyle == 3) { parts.add("box=1"); parts.add("boxcolor=black@0.55"); parts.add("boxborderw=18") }
+                    val end = if (t.endSec > 0) t.endSec else totalDur
+                    parts.add("enable='between(t,${FfmpegUtils.sec(t.startSec)},${FfmpegUtils.sec(end)})'")
+                    filters.add("drawtext=" + parts.joinToString(":"))
+                }
+                args.addAll(listOf("-vf", filters.joinToString(","), "-c:a", "copy"))
+                args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
+                args.addAll(listOf("-movflags", "+faststart", textedPath))
+                steps.add(CommandStep("Burning text overlays", args, 0.12f))
+                current = textedPath
             }
-            args.addAll(listOf("-vf", filters.joinToString(","), "-c:a", "copy"))
-            args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
-            args.addAll(listOf("-movflags", "+faststart", textedPath))
-            steps.add(CommandStep("Burning text overlays", args, 0.12f))
-            current = textedPath
+            animatedTexts.forEachIndexed { k, t ->
+                val style = TextStyles.byId(t.styleId)
+                val end = if (t.endSec > t.startSec) t.endSec else totalDur
+                val cue = CaptionCue(1, t.startSec, end, t.text)
+                val assContent = TextCommands.toAss(listOf(cue), style, w, h, t.position, t.sizeFactor)
+                val assFile = "$workDir/anim_$k.ass"
+                steps.add(CommandStep("Preparing animated text ${k + 1}", listOf("__WRITE_FILE__", assFile, assContent), 0.005f))
+                val outPath = "$workDir/anim_$k.mp4"
+                val args = mutableListOf("-y", "-hide_banner", "-nostdin", "-i", current,
+                    "-vf", "ass=$assFile:fontsdir=$fontsDir", "-map", "0:a?")
+                args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
+                args.addAll(listOf("-c:a", "copy", "-movflags", "+faststart", outPath))
+                steps.add(CommandStep("Burning animated text ${k + 1}", args, 0.06f))
+                current = outPath
+            }
         }
 
         // 5 ── Composite picture/video overlays.

@@ -23,6 +23,18 @@ object TextCommands {
             .mapIndexed { index, cue -> cue.copy(index = index + 1) }
     }
 
+    /**
+     * The animation actually applied to a timeline text: an explicit [TimelineText.animationId]
+     * override wins, otherwise the style's default animation. Unknown overrides fall back to
+     * the style default. Animated texts are rendered through the ASS engine; NONE uses drawtext.
+     */
+    fun effectiveAnimation(text: TimelineText, style: TextStylePreset): TextAnimation {
+        if (text.animationId.isNotBlank()) {
+            return runCatching { TextAnimation.valueOf(text.animationId) }.getOrDefault(style.animation)
+        }
+        return style.animation
+    }
+
     fun toSrt(cues: List<CaptionCue>): String = buildString {
         cues.forEachIndexed { i, c ->
             append(i + 1).append('\n')
