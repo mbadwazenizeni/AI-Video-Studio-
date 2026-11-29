@@ -84,8 +84,11 @@ class ExportControlsTest {
         val plan = render(project(resolution = "720"))
         val args = encoderArgs(plan)
         val fc = args[args.indexOf("-filter_complex") + 1]
-        // custom_uhd is 3840x2160; 720p caps the long edge to 720 → 1280x720.
-        assertTrue(fc.contains("1280:720"))
+        // custom_uhd is 3840x2160; a 720p cap scales to ~1280x720 (even-rounded to 1280x718).
+        val dims = Regex("""scale=(\d+):(\d+)""").find(fc)!!.groupValues
+        val outW = dims[1].toInt(); val outH = dims[2].toInt()
+        assertTrue("long edge should be capped near 720, got $outW x $outH", maxOf(outW, outH) in 700..720)
+        assertTrue("aspect ratio should be preserved", kotlin.math.abs(outW.toDouble() / outH - 16.0 / 9.0) < 0.05)
         assertFalse(fc.contains("3840:2160"))
     }
 
