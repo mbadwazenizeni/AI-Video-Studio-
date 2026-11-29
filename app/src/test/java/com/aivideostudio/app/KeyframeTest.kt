@@ -120,14 +120,15 @@ class KeyframeTest {
     @Test fun animatedPositionEmitsTimeExpression() {
         val overlay = TimelineOverlay(
             "o", "/logo.png", startSec = 1.0, endSec = 6.0, position = "center",
-            keyframes = listOf(kf(0.0, KeyframeProperty.X, 0.0), kf(2.0, KeyframeProperty.X, 800.0)),
+            keyframes = listOf(kf(0.0, KeyframeProperty.X, 0.0), kf(2.0, KeyframeProperty.X, 1.0)),
         )
         val fc = renderOverlay(overlay)
         assertTrue(fc.contains("if(lt(t,"))
         // Keyframe times are offset by the overlay start (1.0): first at 1.0, second at 3.0.
         assertTrue(fc.contains("1.0000"))
         assertTrue(fc.contains("3.0000"))
-        assertTrue(fc.contains("800.0000"))
+        // X keyframe values are normalized centers, wrapped to pixel space.
+        assertTrue(fc.contains("*W-w/2"))
     }
 
     @Test fun animatedOpacityUsesGeqAlpha() {

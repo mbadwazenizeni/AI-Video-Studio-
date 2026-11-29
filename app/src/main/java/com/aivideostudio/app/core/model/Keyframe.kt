@@ -92,3 +92,29 @@ object KeyframeInterpolator {
         return track.minOf { it.timeSec }..track.maxOf { it.timeSec }
     }
 }
+
+/** Pure keyframe-list editing operations shared by the authoring UI (JVM-testable). */
+object KeyframeTrack {
+
+    /** Insert a keyframe, replacing any existing one at the same time/property; result sorted by time. */
+    fun upsert(
+        keyframes: List<Keyframe>,
+        property: KeyframeProperty,
+        timeSec: Double,
+        value: Double,
+        easing: Easing = Easing.LINEAR,
+    ): List<Keyframe> {
+        val kept = keyframes.filterNot { it.property == property && kotlin.math.abs(it.timeSec - timeSec) < 0.001 }
+        return (kept + Keyframe(timeSec, property, value, easing)).sortedBy { it.timeSec }
+    }
+
+    /** Remove the keyframe at [index]; out-of-range indices leave the list unchanged. */
+    fun removeAt(keyframes: List<Keyframe>, index: Int): List<Keyframe> =
+        if (index !in keyframes.indices) keyframes
+        else keyframes.toMutableList().also { it.removeAt(index) }
+
+    /** Change the easing of the keyframe at [index]; out-of-range indices leave the list unchanged. */
+    fun withEasing(keyframes: List<Keyframe>, index: Int, easing: Easing): List<Keyframe> =
+        if (index !in keyframes.indices) keyframes
+        else keyframes.toMutableList().also { it[index] = it[index].copy(easing = easing) }
+}

@@ -331,6 +331,11 @@ object EditorRenderer {
         }
         // Before the first keyframe, hold the first value.
         expr = "if(lt(t,${lit(abs(track.first()))}),${lit(track.first().value)},$expr)"
-        return expr
+        // X/Y keyframe values are normalized centers (0..1), matching free transform.
+        return when (property) {
+            KeyframeProperty.X -> "($expr)*W-w/2"
+            KeyframeProperty.Y -> "($expr)*H-h/2"
+            else -> expr
+        }
     }
 }

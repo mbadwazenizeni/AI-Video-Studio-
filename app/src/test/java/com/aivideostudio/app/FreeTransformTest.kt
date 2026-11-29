@@ -63,11 +63,11 @@ class FreeTransformTest {
     @Test fun keyframePositionOverridesFreePosition() {
         val overlay = TimelineOverlay(
             "o", "/l.png", x = 0.5f, y = 0.5f, startSec = 0.0, endSec = 5.0,
-            keyframes = listOf(Keyframe(0.0, KeyframeProperty.X, 0.0), Keyframe(2.0, KeyframeProperty.X, 800.0)),
+            keyframes = listOf(Keyframe(0.0, KeyframeProperty.X, 0.0), Keyframe(2.0, KeyframeProperty.X, 1.0)),
         )
         val fc = renderOverlay(overlay)
-        // Animated X uses the keyframe expression, not the free-position center.
+        // Animated X uses the keyframe expression (normalized center), not the static free position.
         assertTrue(fc.contains("if(lt(t,"))
-        assertTrue(fc.contains("800.0000"))
+        assertTrue(fc.contains("*W-w/2"))
     }
 }
