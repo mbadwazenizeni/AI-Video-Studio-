@@ -20,15 +20,33 @@ object TimelineTiming {
         }
     }
 
-    fun duration(clips: List<TimelineClip>): Double =
-        if (clips.isEmpty()) 0.0 else clipStart(clips, clips.lastIndex) + clips.last().effectiveDuration
+    /**
+     * All clip start times in a single O(n) pass. Callers that need many starts
+     * (e.g. the timeline track layout) should compute this once per project change
+     * and index into it, rather than calling [clipStart] per clip (which is O(n²)).
+     */
+    fun starts(clips: List<TimelineClip>): List<Double> {
+        if (clips.isEmpty()) return emptyList()
+        val result = ArrayList<Double>(clips.size)
+        var acc = 0.0
+        result.add(0.0)
+        for (i in 1 until clips.size) {
+            acc += clips[i - 1].effectiveDuration - overlapBefore(clips, i)
+            result.add(acc)
+        }
+        return result
+    }
 
-    /** In an overlap, select the incoming clip once its transition begins. */
+    fun duration(clips: List<TimelineClip>): Double =
+        if (clips.isEmpty()) 0.0 else starts(clips).last() + clips.last().effectiveDuration
+
+    /** In an overlap, select the incoming clip once its transition begins. O(n). */
     fun clipIndexAtTime(clips: List<TimelineClip>, timeSec: Double): Int {
         if (clips.isEmpty()) return 0
+        val starts = starts(clips)
         var selected = 0
         for (index in 1 until clips.size) {
-            if (timeSec < clipStart(clips, index)) break
+            if (timeSec < starts[index]) break
             selected = index
         }
         return selected

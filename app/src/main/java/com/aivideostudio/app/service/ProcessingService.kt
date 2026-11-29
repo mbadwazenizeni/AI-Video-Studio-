@@ -15,6 +15,7 @@ import com.aivideostudio.app.core.model.JobStatus
 import com.aivideostudio.app.data.JobManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -23,6 +24,8 @@ import kotlinx.coroutines.launch
 class ProcessingService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    // One collector for the service lifetime; onStartCommand may be called repeatedly.
+    private var collectorJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -41,7 +44,8 @@ class ProcessingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification("Preparing…", 0),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        scope.launch {
+        if (collectorJob != null) return START_NOT_STICKY
+        collectorJob = scope.launch {
             JobManager.jobs.collect { jobs ->
                 val active = jobs.filter { it.status == JobStatus.RUNNING || it.status == JobStatus.QUEUED }
                 if (active.isEmpty()) {
