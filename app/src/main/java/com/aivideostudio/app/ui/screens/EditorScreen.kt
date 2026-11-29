@@ -289,6 +289,29 @@ class EditorViewModel : ViewModel() {
         if (duplicated != null) p.copy(clips = duplicated) else p
     }
 
+    /**
+     * Insert a freeze-frame still after the given video clip, capturing the frame at
+     * the playhead. Non-destructive: the original clip is untouched and the still is a
+     * separate clip the renderer extracts and holds for [durationSec] seconds.
+     */
+    fun insertFreezeFrame(id: String, timelineSec: Double, durationSec: Double = 3.0) = mutate { p ->
+        val index = p.clips.indexOfFirst { it.id == id }
+        if (index < 0) return@mutate p
+        val clip = p.clips[index]
+        if (clip.kind != MediaKind.VIDEO || clip.isFrozen) return@mutate p
+        val local = (timelineSec - TimelineTiming.clipStart(p.clips, index)).coerceIn(0.0, clip.effectiveDuration)
+        val sourceSec = (clip.trimStart + local * clip.speed).coerceIn(clip.trimStart, clip.effectiveEnd)
+        val still = clip.copy(
+            id = UUID.randomUUID().toString(),
+            freezeAtSec = sourceSec, durationSec = durationSec,
+            trimStart = 0.0, trimEnd = 0.0, speed = 1f, reverse = false,
+            transitionIn = "none", fadeIn = 0f, fadeOut = 0f,
+        )
+        val list = p.clips.toMutableList()
+        list.add(index + 1, still)
+        p.copy(clips = list)
+    }
+
     fun addAudio(uri: Uri) {
         viewModelScope.launch {
             errorMessage = null
@@ -708,7 +731,12 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                             if (!canSplit) {
                                 Text("Move the playhead inside this clip to split it.", color = TextMid, style = MaterialTheme.typography.labelSmall)
                             }
-                            if (clip.kind == MediaKind.VIDEO && clip.durationSec > 0) {
+                            if (clip.isFrozen) {
+                                LabeledSlider("Freeze duration", clip.durationSec.toFloat(), 0.5f, 20f, "s", vm) { value ->
+                                    vm.updateClip(clip.id) { it.copy(durationSec = value.toDouble()) }
+                                }
+                                Text("Still frame captured at the playhead, held for the duration above.", color = TextMid, style = MaterialTheme.typography.labelSmall)
+                            } else if (clip.kind == MediaKind.VIDEO && clip.durationSec > 0) {
                                 Text("Trim · drag either handle", color = TextMid, style = MaterialTheme.typography.labelMedium)
                                 val duration = clip.durationSec.toFloat()
                                 val minimumGap = minOf(0.1f, duration)
@@ -731,6 +759,15 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                 }
                                 LabeledSlider("Speed", clip.speed, 0.25f, 4f, "x", vm) { v -> vm.updateClip(clip.id) { it.copy(speed = v) } }
                                 LabeledSlider("Volume", clip.volume, 0f, 2f, "x", vm) { v -> vm.updateClip(clip.id) { it.copy(volume = v) } }
+                                ParamField(
+                                    ToolParam.Toggle("reverse", "Reverse clip", false),
+                                    clip.reverse.toString(),
+                                    { v -> vm.updateClip(clip.id) { it.copy(reverse = v.toBoolean()) } },
+                                )
+                                OutlinedButton(
+                                    onClick = { vm.insertFreezeFrame(clip.id, timelinePosition.toDouble()) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) { Text("Insert freeze frame at playhead") }
                             } else if (clip.kind == MediaKind.IMAGE) {
                                 LabeledSlider("Photo duration", clip.durationSec.toFloat(), 1f, 20f, "s", vm) { value ->
                                     vm.updateClip(clip.id) { it.copy(durationSec = value.toDouble(), trimStart = 0.0, trimEnd = 0.0) }
@@ -805,6 +842,21 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         LabeledSlider("Volume", track.volume, 0f, 2f, "x", vm) { v -> vm.updateAudio(track.id) { it.copy(volume = v) } }
                         LabeledSlider("Fade in", track.fadeIn, 0f, 8f, "s", vm) { v -> vm.updateAudio(track.id) { it.copy(fadeIn = v) } }
                         LabeledSlider("Fade out", track.fadeOut, 0f, 8f, "s", vm) { v -> vm.updateAudio(track.id) { it.copy(fadeOut = v) } }
+                        ParamField(
+                            ToolParam.Toggle("ducking", "Duck under voice", false),
+                            track.ducking.toString(),
+                            { v -> vm.updateAudio(track.id) { it.copy(ducking = v.toBoolean()) } },
+                        )
+                        ParamField(
+                            ToolParam.Toggle("denoise", "Noise reduction", false),
+                            track.denoise.toString(),
+                            { v -> vm.updateAudio(track.id) { it.copy(denoise = v.toBoolean()) } },
+                        )
+                        ParamField(
+                            ToolParam.Toggle("loudnorm", "Normalize loudness", false),
+                            track.loudnorm.toString(),
+                            { v -> vm.updateAudio(track.id) { it.copy(loudnorm = v.toBoolean()) } },
+                        )
                     }
                 }
             }

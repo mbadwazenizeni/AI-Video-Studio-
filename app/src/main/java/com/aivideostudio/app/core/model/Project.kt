@@ -39,9 +39,16 @@ data class TimelineClip(
     val transitionIn: String = "none",
     val transitionDurationSec: Double = 0.5,
     val lookId: String = "none",
+    /** Play the trimmed segment backwards (video + audio). */
+    val reverse: Boolean = false,
+    /** >= 0 freezes the video frame at this source time into a still held for [durationSec]. */
+    val freezeAtSec: Double = -1.0,
 ) {
+    val isFrozen: Boolean get() = freezeAtSec >= 0.0
     val effectiveEnd: Double get() = if (trimEnd > 0) trimEnd else durationSec
-    val effectiveDuration: Double get() = ((effectiveEnd - trimStart) / speed).coerceAtLeast(0.0)
+    val effectiveDuration: Double get() =
+        if (isFrozen) durationSec.coerceAtLeast(0.0)
+        else ((effectiveEnd - trimStart) / speed).coerceAtLeast(0.0)
 }
 
 @Serializable
@@ -56,6 +63,12 @@ data class TimelineAudio(
     val volume: Float = 1f,
     val fadeIn: Float = 0f,
     val fadeOut: Float = 0f,
+    /** Duck this track under the timeline's base (voice) audio via sidechain compression. */
+    val ducking: Boolean = false,
+    /** Apply FFT noise reduction + high-pass to clean up the track. */
+    val denoise: Boolean = false,
+    /** Loudness-normalize the track to broadcast level (-14 LUFS). */
+    val loudnorm: Boolean = false,
 ) {
     val effectiveEnd: Double get() = if (trimEnd > 0) trimEnd else durationSec
     val effectiveDuration: Double get() = (effectiveEnd - trimStart).coerceAtLeast(0.0)
