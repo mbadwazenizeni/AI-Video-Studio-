@@ -88,6 +88,7 @@ import com.aivideostudio.app.core.model.LookPresets
 import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.Project
+import com.aivideostudio.app.core.model.TextAnimation
 import com.aivideostudio.app.core.model.TextStyles
 import com.aivideostudio.app.core.model.TimelineAudio
 import com.aivideostudio.app.core.model.TimelineClip
@@ -973,6 +974,15 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         ParamField(
                             ToolParam.Choice("style", "Style", TextStyles.ALL.map { com.aivideostudio.app.core.model.ParamOption(it.id, it.label) }, text.styleId),
                             text.styleId, { value -> vm.updateText(text.id) { it.copy(styleId = value) } },
+                        )
+                        ParamField(
+                            ToolParam.Choice(
+                                "animation", "Animation",
+                                listOf(com.aivideostudio.app.core.model.ParamOption("", "Style default")) +
+                                    TextAnimation.entries.map { com.aivideostudio.app.core.model.ParamOption(it.name, it.name.replace('_', ' ').lowercase().replaceFirstChar { c -> c.uppercase() }) },
+                                text.animationId,
+                            ),
+                            text.animationId, { value -> vm.updateText(text.id) { it.copy(animationId = value) } },
                         )
                         ParamField(
                             ToolParam.Choice("position", "Position", listOf("top", "center", "bottom").map { com.aivideostudio.app.core.model.ParamOption(it, it.replaceFirstChar { c -> c.uppercase() }) }, text.position),

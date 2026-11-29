@@ -95,6 +95,8 @@ data class TimelineText(
     val endSec: Double = 0.0,      // 0 = whole timeline
     val position: String = "bottom",
     val sizeFactor: Float = 1f,
+    /** Animation override (TextAnimation name); empty = use the style's default animation. */
+    val animationId: String = "",
 )
 
 @Serializable
