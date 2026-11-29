@@ -260,6 +260,18 @@ class EditorViewModel : ViewModel() {
     fun updateClip(id: String, transform: (TimelineClip) -> TimelineClip) =
         mutate { p -> p.copy(clips = p.clips.map { if (it.id == id) transform(it) else it }) }
 
+    /** Import a .cube LUT file and apply it to a clip. */
+    fun setClipLut(id: String, uri: Uri) {
+        viewModelScope.launch {
+            runCatching {
+                val path = AppGraph.mediaRepository.import(uri)
+                updateClip(id) { it.copy(lutPath = path) }
+            }.onFailure { errorMessage = "Could not import LUT: ${it.message}" }
+        }
+    }
+
+    fun clearClipLut(id: String) = updateClip(id) { it.copy(lutPath = "") }
+
     fun removeClip(id: String) = mutate { p -> p.copy(clips = p.clips.filterNot { it.id == id }) }
 
     fun moveClip(id: String, up: Boolean) = mutate { p ->
@@ -511,6 +523,12 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
             contents.onSuccess(vm::importCaptions)
                 .onFailure { vm.reportError(it.message ?: "Could not read the subtitle file.") }
         }
+    }
+    var lutPickerClipId by remember { mutableStateOf<String?>(null) }
+    val lutPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val target = lutPickerClipId
+        if (uri != null && target != null) vm.setClipLut(target, uri)
+        lutPickerClipId = null
     }
 
     var showTextDialog by remember { mutableStateOf(false) }
@@ -808,6 +826,23 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                 ToolParam.Choice("look", "Look", LookPresets.ALL.map { com.aivideostudio.app.core.model.ParamOption(it.id, it.label) }, clip.lookId),
                                 clip.lookId, { v -> vm.updateClip(clip.id) { it.copy(lookId = v) } },
                             )
+                            Text("Color grade", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                            LabeledSlider("Brightness", clip.brightness, -1f, 1f, "", vm) { v -> vm.updateClip(clip.id) { it.copy(brightness = v) } }
+                            LabeledSlider("Contrast", clip.contrast, 0f, 2f, "", vm) { v -> vm.updateClip(clip.id) { it.copy(contrast = v) } }
+                            LabeledSlider("Saturation", clip.saturation, 0f, 3f, "", vm) { v -> vm.updateClip(clip.id) { it.copy(saturation = v) } }
+                            LabeledSlider("Temperature", clip.temperature, -1f, 1f, "", vm) { v -> vm.updateClip(clip.id) { it.copy(temperature = v) } }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = { lutPickerClipId = clip.id; lutPicker.launch(arrayOf("*/*")) },
+                                    modifier = Modifier.weight(1f),
+                                ) { Text(if (clip.lutPath.isBlank()) "Load LUT (.cube)" else "Replace LUT") }
+                                if (clip.lutPath.isNotBlank()) {
+                                    OutlinedButton(onClick = { vm.clearClipLut(clip.id) }, modifier = Modifier.weight(1f)) { Text("Remove LUT") }
+                                }
+                            }
+                            if (clip.lutPath.isNotBlank()) {
+                                Text("LUT: ${File(clip.lutPath).name}", color = Cyan, style = MaterialTheme.typography.labelSmall)
+                            }
                         } else {
                             Text("Tap to select and edit this clip", color = TextMid, style = MaterialTheme.typography.labelMedium)
                         }

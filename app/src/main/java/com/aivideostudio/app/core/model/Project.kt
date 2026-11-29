@@ -43,8 +43,20 @@ data class TimelineClip(
     val reverse: Boolean = false,
     /** >= 0 freezes the video frame at this source time into a still held for [durationSec]. */
     val freezeAtSec: Double = -1.0,
+    /** Manual color grade: brightness (-1..1, 0 neutral). */
+    val brightness: Float = 0f,
+    /** Manual color grade: contrast (0..2, 1 neutral). */
+    val contrast: Float = 1f,
+    /** Manual color grade: saturation (0..3, 1 neutral). */
+    val saturation: Float = 1f,
+    /** Manual color grade: warm/cool temperature (-1..1, 0 neutral). */
+    val temperature: Float = 0f,
+    /** Optional .cube LUT file path applied after the grade; empty = none. */
+    val lutPath: String = "",
 ) {
     val isFrozen: Boolean get() = freezeAtSec >= 0.0
+    /** True when any manual color adjustment differs from neutral. */
+    val hasColorGrade: Boolean get() = brightness != 0f || contrast != 1f || saturation != 1f || temperature != 0f
     val effectiveEnd: Double get() = if (trimEnd > 0) trimEnd else durationSec
     val effectiveDuration: Double get() =
         if (isFrozen) durationSec.coerceAtLeast(0.0)
