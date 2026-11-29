@@ -77,7 +77,7 @@ object VideoCommands {
     }
 
     /** Plain concat (normalized) via the concat filter. All clips get the size/fps of the first. */
-    fun join(infos: List<MediaInfo>, output: String, w: Int, h: Int, fps: Int, gpl: Boolean): List<String> {
+    fun join(infos: List<MediaInfo>, output: String, w: Int, h: Int, fps: Int, gpl: Boolean, quality: String = "balanced"): List<String> {
         val args = mutableListOf("-y", "-hide_banner", "-nostdin")
         infos.forEach { args.addAll(listOf("-i", it.path)) }
         val n = infos.size
@@ -90,7 +90,7 @@ object VideoCommands {
         for (i in 0 until n) fc.append("[v$i][a$i]")
         fc.append("concat=n=$n:v=1:a=1[vcat][acat]")
         args.addAll(listOf("-filter_complex", fc.toString(), "-map", "[vcat]", "-map", "[acat]"))
-        args.addAll(FfmpegUtils.videoEncoder("mp4", "balanced", gpl))
+        args.addAll(FfmpegUtils.videoEncoder("mp4", quality, gpl))
         args.addAll(FfmpegUtils.audioEncoder("mp4"))
         args.addAll(out(output))
         return args
@@ -99,21 +99,21 @@ object VideoCommands {
     /** Join with xfade transitions + audio crossfades. */
     fun joinWithTransitions(
         infos: List<MediaInfo>, output: String, w: Int, h: Int, fps: Int,
-        transition: String, transLen: Double, gpl: Boolean,
+        transition: String, transLen: Double, gpl: Boolean, quality: String = "balanced",
     ): List<String> = joinWithTransitions(
         infos, output, w, h, fps,
         List((infos.size - 1).coerceAtLeast(0)) { transition },
         List((infos.size - 1).coerceAtLeast(0)) { transLen },
-        gpl,
+        gpl, quality,
     )
 
     /** Joins normalized segments, respecting an independent transition and duration at each cut. */
     fun joinWithTransitions(
         infos: List<MediaInfo>, output: String, w: Int, h: Int, fps: Int,
-        transitions: List<String>, transitionLengths: List<Double>, gpl: Boolean,
+        transitions: List<String>, transitionLengths: List<Double>, gpl: Boolean, quality: String = "balanced",
     ): List<String> {
         val n = infos.size
-        if (n < 2) return join(infos, output, w, h, fps, gpl)
+        if (n < 2) return join(infos, output, w, h, fps, gpl, quality)
         val args = mutableListOf("-y", "-hide_banner", "-nostdin")
         infos.forEach { args.addAll(listOf("-i", it.path)) }
         val fc = StringBuilder()
@@ -144,7 +144,7 @@ object VideoCommands {
             prevV = nv; prevA = na
         }
         args.addAll(listOf("-filter_complex", fc.toString(), "-map", "[$prevV]", "-map", "[$prevA]"))
-        args.addAll(FfmpegUtils.videoEncoder("mp4", "balanced", gpl))
+        args.addAll(FfmpegUtils.videoEncoder("mp4", quality, gpl))
         args.addAll(FfmpegUtils.audioEncoder("mp4"))
         args.addAll(out(output))
         return args
