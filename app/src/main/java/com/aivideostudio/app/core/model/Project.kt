@@ -82,4 +82,6 @@ data class TimelineOverlay(
     val position: String = "br",
     val scale: Float = 0.3f,
     val opacity: Float = 1f,
+    /** Optional keyframe animation for position/opacity (times relative to startSec). */
+    val keyframes: List<Keyframe> = emptyList(),
 )
