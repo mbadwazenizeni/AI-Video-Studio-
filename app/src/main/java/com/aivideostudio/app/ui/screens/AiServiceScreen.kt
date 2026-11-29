@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.Button
@@ -69,10 +70,17 @@ import com.aivideostudio.app.AppGraph
 import com.aivideostudio.app.core.model.AiCatalog
 import com.aivideostudio.app.core.model.AiJob
 import com.aivideostudio.app.core.model.MediaKind
+import com.aivideostudio.app.core.model.Project
+import com.aivideostudio.app.core.model.TimelineAudio
+import com.aivideostudio.app.core.model.TimelineClip
+import com.aivideostudio.app.core.model.TimelineHandoff
+import com.aivideostudio.app.core.model.TimelineOverlay
+import com.aivideostudio.app.core.model.TimelineTarget
 import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.data.AppSettings
 import com.aivideostudio.app.data.JobManager
 import com.aivideostudio.app.data.remote.AuthState
+import com.aivideostudio.app.engine.MediaProbe
 import com.aivideostudio.app.ui.components.ParamField
 import com.aivideostudio.app.ui.components.aiArt
 import com.aivideostudio.app.ui.components.SectionHeader
@@ -88,6 +96,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.UUID
 
 class AiServiceViewModel : ViewModel() {
     var prompt by mutableStateOf("")
@@ -240,6 +249,61 @@ class AiServiceViewModel : ViewModel() {
             runCatching { AppGraph.aiRepository.cancelJob(settings, j.id) }
             phase = "idle"
             statusText = ""
+        }
+    }
+
+    /**
+     * Hands the generated result into the editor as the appropriate track: a video
+     * becomes a timeline clip, music becomes an audio track, and a photo becomes an
+     * overlay. Creates a new project named after the service and invokes [onAdded]
+     * with its id so the caller can navigate into the editor.
+     */
+    fun addToTimeline(serviceTitle: String, isTextResult: Boolean, onAdded: (String) -> Unit) {
+        val path = localOutput ?: return
+        val target = TimelineHandoff.targetFor(path, isTextResult) ?: return
+        viewModelScope.launch {
+            try {
+                val info = MediaProbe.probe(path)
+                val now = System.currentTimeMillis()
+                val name = File(path).name
+                val project = when (target) {
+                    TimelineTarget.VIDEO_TRACK -> Project(
+                        id = UUID.randomUUID().toString(), name = "$serviceTitle edit",
+                        createdAt = now, updatedAt = now,
+                        clips = listOf(
+                            TimelineClip(
+                                id = UUID.randomUUID().toString(), path = path,
+                                kind = info.kind,
+                                durationSec = if (info.kind == MediaKind.IMAGE) 4.0 else info.durationSec,
+                            ),
+                        ),
+                    )
+                    TimelineTarget.AUDIO_TRACK -> Project(
+                        id = UUID.randomUUID().toString(), name = "$serviceTitle edit",
+                        createdAt = now, updatedAt = now,
+                        audioTracks = listOf(
+                            TimelineAudio(
+                                id = UUID.randomUUID().toString(), path = path, name = name,
+                                durationSec = info.durationSec,
+                            ),
+                        ),
+                    )
+                    TimelineTarget.OVERLAY -> Project(
+                        id = UUID.randomUUID().toString(), name = "$serviceTitle edit",
+                        createdAt = now, updatedAt = now,
+                        overlays = listOf(
+                            TimelineOverlay(
+                                id = UUID.randomUUID().toString(), path = path,
+                                kind = MediaKind.IMAGE, startSec = 0.0, endSec = 4.0,
+                            ),
+                        ),
+                    )
+                }
+                AppGraph.projectStore.save(project)
+                onAdded(project.id)
+            } catch (e: Exception) {
+                error = "Couldn't add to timeline: ${e.message}"
+            }
         }
     }
 }
@@ -395,6 +459,16 @@ fun AiServiceScreen(navController: NavHostController, serviceId: String) {
                                     Icon(Icons.Outlined.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Share")
+                                }
+                            }
+                            if (TimelineHandoff.targetFor(path, spec.textResult) != null) {
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(onClick = {
+                                    vm.addToTimeline(spec.title, spec.textResult) { id -> navController.navigate(Routes.editor(id)) }
+                                }) {
+                                    Icon(Icons.Outlined.Movie, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Add to timeline")
                                 }
                             }
                         }
