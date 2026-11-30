@@ -32,23 +32,26 @@
 | P2.3 voiceover recording at the playhead | #47 |
 | P1.6 volume automation keyframes for audio tracks | #48 |
 | Interactive web design-preview mirroring the app | #49 |
-| 21 JVM test classes (split/timing, migrations, bundles, keyframes, templates, …) | #28–#49 |
+| P1.5 remainder — variable-speed curves (`SpeedCurve` sampling/segmentation + concat render plan + curves UI) | #50 |
+| P3.1 (partial) — fold static titles into the overlay pass (one fewer encode) + `RenderPlan` model | #51 |
+| P3.3 (expanded) — `UndoStack` extraction + golden render-plan determinism test | #53 |
+| 24 JVM test classes / 244 JVM tests (split/timing, migrations, bundles, keyframes, templates, speed curves, undo, golden render, …) | #28–#53 |
 
 ## 2. Left — in priority order
 
 ### P3.x / verification — do first
 1. **Device-verification pass** (arm64, Android 8/12/15; a 4K source; a 10-clip timeline with music + titles + overlays; low-storage export; background/kill during export). **Nothing runtime has been executed on a phone yet.** File issues as PRs.
-2. **P3.1 Single-pass render graph** — `EditorRenderer.build` re-encodes up to ~6× (normalize → join → mix → ASS/drawtext → overlay). Compile the timeline into one `filter_complex` where FFmpeg allows (expect 2–3× faster exports). Keep multi-pass only where required (xfade chains, reverse). **Effort: L.**
+2. **P3.1 Single-pass render graph (remainder)** — the static-title→overlay fold shipped in #51 (`RenderPlan` models the passes). Still left: compile normalize + join into one `filter_complex` for the no-transition case (the N per-clip encodes → 1). Keep multi-pass only where required (xfade chains, reverse, speed curves). **Effort: L. Needs device verification before/after.**
 3. **P1.2 Stage B** — replace the Stage A playlist preview with a true GL/GPU compositor (or Media3 `Effect` chain) rendering the timeline graph live while scrubbing, sharing `TimelineTiming` with the export path. Enforce preview↔export parity with a golden-project render test (frame-hash/SSIM). **Effort: XL.**
 
 ### Features
 4. **P2.5 remainder — 540p proxy transcode on import** (thumbnails are cached; 4K sources still decode full-res for edit/preview). Edit against proxies, export against originals. **Effort: M–L.**
-5. **P1.5 remainder — speed ramps / curves** (`speedCurve: List<SpeedPoint>`; `setpts`/`atempo` chains; curves UI). Constant speed + reverse + freeze already shipped. **Effort: L.**
+5. ~~**P1.5 remainder — speed ramps / curves**~~ **Shipped in #50** (`SpeedCurve` + segmented concat render + curves UI). Left: device verification of the exported ramp / audio pitch.
 6. **P3.2 remainder — per-project storage + media GC** (`projects.json` is still rewritten in full; imported media lives forever). Reference-count workspace media; delete unreferenced imports with the project. **Effort: M.**
 7. **P3.6 remainder — optional cloud sync** (projects are local-only; `.aivs` bundle is the manual path). Opt-in sync of timeline projects via Supabase. **Effort: L.**
 
 ### Trust & quality
-8. **P3.3 Test pyramid, continued** — no `androidTest`/instrumented sources; no golden-frame render tests; `JobManager`/`EditorViewModel` coverage is thin. Add render-parity golden tests, queue cancel/isolation tests, and a store round-trip/migration suite expansion. **Effort: M (ongoing).**
+8. **P3.3 Test pyramid, continued** — `UndoStack` + a golden render-plan determinism test landed in #53; queue cancel/isolation, store round-trip/migration/corruption, snapshot isolation and autosave are covered (244 JVM tests). Still left: `androidTest`/instrumented sources and **frame-hash/SSIM** render-parity tests (need a device/emulator). **Effort: M (ongoing).**
 9. **P3.1-companion: export ETA accuracy** — the size/time estimate uses bitrate math against CRF encoding; thread the real encoder settings through, as started in P1.7.
 
 ### Docs & release hygiene
