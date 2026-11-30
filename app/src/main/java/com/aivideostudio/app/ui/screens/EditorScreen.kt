@@ -60,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -81,6 +82,7 @@ import com.aivideostudio.app.core.model.JobStatus
 import com.aivideostudio.app.core.model.KeyframeProperty
 import com.aivideostudio.app.core.model.KeyframeTrack
 import com.aivideostudio.app.core.model.LookPresets
+import com.aivideostudio.app.core.model.EditorLayout
 import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.Sticker
 import com.aivideostudio.app.core.model.StickerCatalog
@@ -569,6 +571,8 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     var seekRevision by remember(project.id) { mutableStateOf(0) }
     var isScrubbing by remember(project.id) { mutableStateOf(false) }
     val totalDuration = TimelineTiming.duration(project.clips)
+    val configuration = LocalConfiguration.current
+    val sideBySide = EditorLayout.sideBySide(configuration.screenWidthDp, configuration.screenHeightDp)
     val selectedIndex = selectedClipIndex.coerceIn(0, (project.clips.size - 1).coerceAtLeast(0))
     val selectedClip = project.clips.getOrNull(selectedIndex)
     val exportPreset = PlatformPreset.byId(project.platformId)
@@ -632,12 +636,15 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
             )
 
             // A focused preview and clip strip put the primary editing loop above the detailed controls.
-            CompositePreview(
-                project = project,
-                timelinePositionSec = timelinePosition.toDouble(),
-                seekRevision = seekRevision,
-                isScrubbing = isScrubbing,
-            ) { position -> timelinePosition = position.toFloat() }
+            val previewPane: @Composable () -> Unit = {
+                CompositePreview(
+                    project = project,
+                    timelinePositionSec = timelinePosition.toDouble(),
+                    seekRevision = seekRevision,
+                    isScrubbing = isScrubbing,
+                ) { position -> timelinePosition = position.toFloat() }
+            }
+            val timelinePane: @Composable () -> Unit = {
             SectionHeader("Timeline", "${"%.1f".format(totalDuration)} sec")
             if (project.clips.isEmpty()) {
                 Text("Add a video or photo to begin building your timeline.", color = TextMid, style = MaterialTheme.typography.bodyMedium)
@@ -735,8 +742,18 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                     color = TextMid, style = MaterialTheme.typography.labelMedium,
                 )
             }
+            }
+            if (sideBySide) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
+                    Column(Modifier.weight(1f)) { previewPane() }
+                    Column(Modifier.weight(1f)) { timelinePane() }
+                }
+            } else {
+                previewPane()
+                timelinePane()
+            }
 
-            // ── Clips ──
+            // ── Clips ─
             SectionHeader("Video / photo clips")
             OutlinedButton(onClick = { clipPicker.launch(arrayOf("video/*", "image/*")) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
