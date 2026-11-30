@@ -41,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -223,7 +225,12 @@ fun CompositePreview(
                     }
                 }
             }
-            BoxWithConstraints(Modifier.fillMaxWidth().height(240.dp).background(Color.Black)) {
+            BoxWithConstraints(
+                Modifier.fillMaxWidth().height(240.dp).background(Color.Black)
+                    .semantics {
+                        contentDescription = renderActive?.let { "Timeline preview, clip ${it.index + 1} of ${clips.size}" } ?: "Timeline preview"
+                    },
+            ) {
                 val w = maxWidth
                 val h = maxHeight
                 if (videoPlayer != null) {
