@@ -131,6 +131,13 @@ fun SettingsScreen(navController: NavHostController) {
         PreferenceToggle("Enable AI services", "Hide online services to work fully offline", settings.aiEnabled) { v ->
             scope.launch { AppGraph.settingsStore.update { it.copy(aiEnabled = v) } }
         }
+        PreferenceToggle(
+            "Cloud project backup",
+            "Back up timeline projects to your account (metadata only; media stays on this device). Requires sign-in.",
+            settings.cloudSyncEnabled,
+        ) { v ->
+            scope.launch { AppGraph.settingsStore.update { it.copy(cloudSyncEnabled = v) } }
+        }
         Spacer(Modifier.height(10.dp))
         ParamField(
             ToolParam.Choice("platform", "Default export platform", PlatformPreset.ALL.map { com.aivideostudio.app.core.model.ParamOption(it.id, it.label) }, settings.defaultPlatform),
