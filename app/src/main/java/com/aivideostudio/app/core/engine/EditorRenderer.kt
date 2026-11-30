@@ -20,7 +20,9 @@ import com.aivideostudio.app.core.model.TimelineTiming
 /**
  * Compiles a timeline [Project] into a sequential FFmpeg render plan:
  * normalize each clip → join (cuts or transitions) → mix audio tracks →
- * burn text overlays → composite picture overlays.
+ * texts + picture overlays in a single re-encode (drawtext / ASS / overlay chained
+ * in one filter_complex) that writes the final artifact directly; a preceding
+ * stream-copy finalize only covers the no-texts/no-overlays path.
  */
 object EditorRenderer {
 
@@ -245,38 +247,17 @@ object EditorRenderer {
             current = mixedPath
         }
 
-        // 4 ── Burn text overlays: static titles via drawtext, animated titles via the ASS engine.
+        // 4 ── Texts & picture overlays: ONE re-encode pass (P3.1 single-pass graph).
+        // Static titles burn via drawtext, animated titles via the ASS engine, picture overlays
+        // composite via overlay — all inside one -filter_complex, so the whole pass costs a
+        // single encode instead of one per text plus one for overlays.
         val staticTexts = project.texts.filter { TextCommands.effectiveAnimation(it, TextStyles.byId(it.styleId)) == TextAnimation.NONE }
         val animatedTexts = project.texts.filter { TextCommands.effectiveAnimation(it, TextStyles.byId(it.styleId)) != TextAnimation.NONE }
-        // P3.1: when overlays exist, static titles ride along in the overlay pass (one fewer encode).
-        if (staticTexts.isNotEmpty() && project.overlays.isEmpty()) {
-            val textedPath = "$workDir/texted.mp4"
-            val args = mutableListOf("-y", "-hide_banner", "-nostdin", "-i", current)
-            val filters = staticDrawtextFilters(staticTexts, h, totalDur, workDir, fontFileFor, steps)
-            args.addAll(listOf("-vf", filters.joinToString(","), "-c:a", "copy"))
-            args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
-            args.addAll(listOf("-movflags", "+faststart", textedPath))
-            steps.add(CommandStep("Burning text overlays", args, 0.12f))
-            current = textedPath
-        }
-        animatedTexts.forEachIndexed { k, t ->
-            val style = TextStyles.byId(t.styleId)
-            val end = if (t.endSec > t.startSec) t.endSec else totalDur
-            val cue = CaptionCue(1, t.startSec, end, t.text)
-            val assContent = TextCommands.toAss(listOf(cue), style, w, h, t.position, t.sizeFactor)
-            val assFile = "$workDir/anim_$k.ass"
-            steps.add(CommandStep("Preparing animated text ${k + 1}", listOf("__WRITE_FILE__", assFile, assContent), 0.005f))
-            val outPath = "$workDir/anim_$k.mp4"
-            val args = mutableListOf("-y", "-hide_banner", "-nostdin", "-i", current,
-                "-vf", "ass=$assFile:fontsdir=$fontsDir", "-map", "0:a?")
-            args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
-            args.addAll(listOf("-c:a", "copy", "-movflags", "+faststart", outPath))
-            steps.add(CommandStep("Burning animated text ${k + 1}", args, 0.06f))
-            current = outPath
-        }
-
-        // 5 ── Composite picture/video overlays.
-        if (project.overlays.isNotEmpty()) {
+        val hasTexts = project.texts.isNotEmpty()
+        val hasOverlays = project.overlays.isNotEmpty()
+        if (hasTexts || hasOverlays) {
+            // The fused pass writes the final artifact directly (faststart + stream-copied audio),
+            // so no extra copy pass is paid when this is the last step.
             val args = mutableListOf("-y", "-hide_banner", "-nostdin", "-i", current)
             project.overlays.forEach { ov ->
                 if (ov.kind == MediaKind.IMAGE) args.addAll(listOf("-loop", "1", "-i", ov.path))
@@ -284,11 +265,27 @@ object EditorRenderer {
             }
             val fc = StringBuilder()
             var prev = "0:v"
+
+            // 4a ── Static titles via drawtext (reuses the shared filter helper).
             if (staticTexts.isNotEmpty()) {
                 val textFilters = staticDrawtextFilters(staticTexts, h, totalDur, workDir, fontFileFor, steps)
-                fc.append("[0:v]").append(textFilters.joinToString(",")).append("[txt];")
+                fc.append("[$prev]").append(textFilters.joinToString(",")).append("[txt];")
                 prev = "txt"
             }
+
+            // 4b ── Animated titles via the ASS engine (one ass filter per title, same graph).
+            animatedTexts.forEachIndexed { k, t ->
+                val style = TextStyles.byId(t.styleId)
+                val end = if (t.endSec > t.startSec) t.endSec else totalDur
+                val cue = CaptionCue(1, t.startSec, end, t.text)
+                val assContent = TextCommands.toAss(listOf(cue), style, w, h, t.position, t.sizeFactor)
+                val assFile = "$workDir/anim_$k.ass"
+                steps.add(CommandStep("Preparing animated text ${k + 1}", listOf("__WRITE_FILE__", assFile, assContent), 0.005f))
+                fc.append("[$prev]ass=$assFile:fontsdir=$fontsDir[ta$k];")
+                prev = "ta$k"
+            }
+
+            // 4c ── Picture/video overlays, chained on top of the burned titles.
             project.overlays.forEachIndexed { k, ov ->
                 val ow = FfmpegUtils.even((w * ov.scale).toInt().coerceAtLeast(16))
                 val end = if (ov.endSec > 0) ov.endSec else totalDur
@@ -325,11 +322,12 @@ object EditorRenderer {
             }
             args.addAll(listOf("-filter_complex", fc.toString().trimEnd(';'), "-map", "[$prev]", "-map", "0:a?", "-c:a", "copy"))
             args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
-            args.add("-shortest")
+            if (hasOverlays) args.add("-shortest")
             args.addAll(listOf("-movflags", "+faststart", outputPath))
-            steps.add(CommandStep("Compositing overlays", args, 0.12f))
+            steps.add(CommandStep("Rendering texts & overlays", args, 0.24f))
             current = outputPath
         }
+
 
         if (current != outputPath) {
             steps.add(CommandStep("Finalizing", listOf("-y", "-hide_banner", "-nostdin", "-i", current, "-c", "copy", "-movflags", "+faststart", outputPath), 0.02f))
@@ -337,12 +335,6 @@ object EditorRenderer {
         return CommandPlan(steps, outputPath)
     }
 
-    /**
-     * Builds an FFmpeg per-time expression for an animated overlay property. The
-     * shared [KeyframeInterpolator] defines the semantics; this emits a nested `if`
-     * chain over absolute time `t` (keyframe times are relative to the overlay start)
-     * so the exported motion matches what the interpolator samples for preview.
-     */
     /** Builds the static-title drawtext filters and emits their text-file write steps. */
     private fun staticDrawtextFilters(
         staticTexts: List<com.aivideostudio.app.core.model.TimelineText>,
@@ -378,6 +370,12 @@ object EditorRenderer {
         return filters
     }
 
+    /**
+     * Builds an FFmpeg per-time expression for an animated overlay property. The
+     * shared [KeyframeInterpolator] defines the semantics; this emits a nested `if`
+     * chain over absolute time `t` (keyframe times are relative to the overlay start)
+     * so the exported motion matches what the interpolator samples for preview.
+     */
     private fun keyframeExpr(ov: com.aivideostudio.app.core.model.TimelineOverlay, property: KeyframeProperty, w: Double, h: Double): String {
         val track = ov.keyframes.filter { it.property == property }.sortedBy { it.timeSec }
         if (track.isEmpty()) return "0"

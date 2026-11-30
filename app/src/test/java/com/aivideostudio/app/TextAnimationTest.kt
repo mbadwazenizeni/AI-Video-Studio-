@@ -47,35 +47,41 @@ class TextAnimationTest {
         "/tmp/work", "/out.mp4", "/fonts", { null }, true,
     )
 
+    private fun mergedPass(plan: com.aivideostudio.app.core.engine.CommandPlan) =
+        plan.steps.first { it.label == "Rendering texts & overlays" }
+
+    private fun mergedFilter(plan: com.aivideostudio.app.core.engine.CommandPlan) =
+        mergedPass(plan).let { it.args[it.args.indexOf("-filter_complex") + 1] }
+
     @Test fun staticTextUsesDrawtext() {
         val plan = renderTexts(listOf(TimelineText("t", "Hi", "minimal")))
-        assertTrue(plan.steps.any { it.label == "Burning text overlays" })
-        assertFalse(plan.steps.any { it.label.startsWith("Burning animated text") })
+        assertTrue(plan.steps.any { it.label == "Rendering texts & overlays" })
+        assertTrue(mergedFilter(plan).contains("drawtext="))
+        assertFalse(mergedFilter(plan).contains("ass="))
     }
 
     @Test fun animatedTextUsesAssEngine() {
         val plan = renderTexts(listOf(TimelineText("t", "Hi", "viral_bold"))) // POP
-        assertTrue(plan.steps.any { it.label.startsWith("Burning animated text") })
-        assertFalse(plan.steps.any { it.label == "Burning text overlays" })
-        val step = plan.steps.first { it.label.startsWith("Burning animated text") }
-        assertTrue(step.args.any { it.startsWith("ass=") && it.contains("fontsdir=") })
+        assertTrue(mergedFilter(plan).contains("ass="))
+        assertTrue(mergedFilter(plan).contains("fontsdir="))
+        assertFalse(mergedFilter(plan).contains("drawtext="))
         assertTrue(plan.steps.any { it.args.firstOrNull() == "__WRITE_FILE__" && it.args[1].endsWith(".ass") })
     }
 
     @Test fun animatedTextRespectsExportCodec() {
         val plan = renderTexts(listOf(TimelineText("t", "Hi", "viral_bold")), codec = "hevc")
-        val step = plan.steps.first { it.label.startsWith("Burning animated text") }
-        assertTrue(step.args.contains("libx265"))
+        assertTrue(mergedPass(plan).args.contains("libx265"))
     }
 
-    @Test fun mixedStaticAndAnimatedUseBothPaths() {
+    @Test fun mixedStaticAndAnimatedUseBothPathsInOnePass() {
         val plan = renderTexts(listOf(TimelineText("s", "Static", "minimal"), TimelineText("a", "Animated", "viral_bold")))
-        assertTrue(plan.steps.any { it.label == "Burning text overlays" })
-        assertTrue(plan.steps.any { it.label.startsWith("Burning animated text") })
+        assertEquals(1, plan.steps.count { it.label == "Rendering texts & overlays" })
+        assertTrue(mergedFilter(plan).contains("drawtext="))
+        assertTrue(mergedFilter(plan).contains("ass="))
     }
 
     @Test fun animationOverrideRoutesStaticStyleToAss() {
         val plan = renderTexts(listOf(TimelineText("t", "Hi", "minimal", animationId = "SLIDE_UP")))
-        assertTrue(plan.steps.any { it.label.startsWith("Burning animated text") })
+        assertTrue(mergedFilter(plan).contains("ass="))
     }
 }

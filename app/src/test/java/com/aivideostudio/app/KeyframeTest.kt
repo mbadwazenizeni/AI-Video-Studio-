@@ -106,7 +106,7 @@ class KeyframeTest {
             project, mapOf("/in.mp4" to MediaInfo("/in.mp4", MediaKind.VIDEO, durationSec = 10.0, width = 1080, height = 1920)),
             "/tmp/work", "/out.mp4", "/fonts", { null }, true,
         )
-        val step = plan.steps.first { it.label == "Compositing overlays" }
+        val step = plan.steps.first { it.label == "Rendering texts & overlays" }
         return step.args[step.args.indexOf("-filter_complex") + 1]
     }
 

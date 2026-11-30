@@ -58,7 +58,7 @@ class GoldenRenderTest {
                 "Joining clips",
                 "Mixing audio tracks",
                 "Preparing text 1",
-                "Compositing overlays",
+                "Rendering texts & overlays",
             ),
             labels,
         )
@@ -73,7 +73,7 @@ class GoldenRenderTest {
         assertEquals("/out.mp4", plan.outputPath)
         // Static title is folded into the overlay pass (P3.1), not a separate encode.
         assertTrue(plan.steps.none { it.label == "Burning text overlays" })
-        val overlay = plan.steps.first { it.label == "Compositing overlays" }
+        val overlay = plan.steps.first { it.label == "Rendering texts & overlays" }
         val fc = overlay.args[overlay.args.indexOf("-filter_complex") + 1]
         assertTrue(fc.contains("drawtext="))
         assertTrue(fc.contains("[txt]"))

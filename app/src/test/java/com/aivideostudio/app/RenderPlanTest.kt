@@ -18,28 +18,28 @@ class RenderPlanTest {
         overlays: Int = 0,
     ) = RenderPlanInputs(clips, transitions, static, animated, overlays)
 
-    @Test fun foldOnlyWhenBothStaticTextAndOverlays() {
-        assertTrue(RenderPlan.foldStaticTextIntoOverlays(inputs(static = 1, overlays = 1)))
-        assertFalse(RenderPlan.foldStaticTextIntoOverlays(inputs(static = 1, overlays = 0)))
-        assertFalse(RenderPlan.foldStaticTextIntoOverlays(inputs(static = 0, overlays = 1)))
-        assertFalse(RenderPlan.foldStaticTextIntoOverlays(inputs(static = 0, overlays = 0)))
+    @Test fun unifiedPassRunsWheneverTextsOrOverlaysExist() {
+        assertTrue(RenderPlan.needsUnifiedTextOverlayPass(inputs(static = 1)))
+        assertTrue(RenderPlan.needsUnifiedTextOverlayPass(inputs(animated = 1)))
+        assertTrue(RenderPlan.needsUnifiedTextOverlayPass(inputs(overlays = 1)))
+        assertFalse(RenderPlan.needsUnifiedTextOverlayPass(inputs()))
     }
 
     @Test fun baselineIsOneEncodePerClip() {
         assertEquals(3, RenderPlan.videoEncodes(inputs(clips = 3)))
     }
 
-    @Test fun staticTextAloneAddsAnEncode() {
+    @Test fun staticTextAloneAddsOneEncode() {
         assertEquals(4, RenderPlan.videoEncodes(inputs(clips = 3, static = 1)))
     }
 
-    @Test fun foldingStaticTextIntoOverlaysSavesAnEncode() {
-        // Adding static titles to an overlay project costs zero extra encodes.
-        assertEquals(
-            RenderPlan.videoEncodes(inputs(clips = 3, static = 0, overlays = 1)),
-            RenderPlan.videoEncodes(inputs(clips = 3, static = 1, overlays = 1)),
-        )
-        assertEquals(4, RenderPlan.videoEncodes(inputs(clips = 3, static = 1, overlays = 1)))
+    @Test fun anyTextsOrOverlayComboCostsZeroExtraBeyondTheFusedPass() {
+        // Every combination of titles and overlays shares the same single extra encode.
+        val overlaysPlusStatic = RenderPlan.videoEncodes(inputs(clips = 3, static = 1, overlays = 1))
+        val overlaysOnly = RenderPlan.videoEncodes(inputs(clips = 3, overlays = 1))
+        assertEquals(overlaysOnly, overlaysPlusStatic)
+        assertEquals(4, overlaysPlusStatic)
+        assertEquals(4, RenderPlan.videoEncodes(inputs(clips = 3, animated = 2, overlays = 1, static = 1)))
     }
 
     @Test fun transitionsAddAnEncode() {
@@ -48,7 +48,8 @@ class RenderPlanTest {
         assertEquals(1, RenderPlan.videoEncodes(inputs(clips = 1, transitions = true)))
     }
 
-    @Test fun animatedTitlesEachAddAnEncode() {
-        assertEquals(3, RenderPlan.videoEncodes(inputs(clips = 1, animated = 2)))
+    @Test fun animatedTitlesShareTheFusedPass() {
+        assertEquals(2, RenderPlan.videoEncodes(inputs(clips = 1, animated = 2)))
+        assertEquals(2, RenderPlan.videoEncodes(inputs(clips = 1, animated = 3, static = 1)))
     }
 }

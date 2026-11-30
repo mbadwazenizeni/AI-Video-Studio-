@@ -305,7 +305,7 @@ Final cue
         val audioFilter = audioMix.args[audioMix.args.indexOf("-filter_complex") + 1]
         assertTrue(audioFilter.contains("[1:a]atrim=start=3.000:end=20.000,asetpts=PTS-STARTPTS"))
         assertTrue(audioFilter.contains("afade=t=out:st=15.000:d=2.000"))
-        assertTrue(plan.steps.any { it.label == "Burning text overlays" })
+        assertTrue(plan.steps.any { it.label == "Rendering texts & overlays" })
         assertTrue(plan.steps.any { it.args.firstOrNull() == "__WRITE_FILE__" })
         assertEquals("/out.mp4", plan.outputPath)
     }
@@ -372,7 +372,7 @@ Final cue
         assertTrue(PlatformPreset.ALL.any { it.isUhd })
     }
 
-    @Test fun editorRendererFoldsStaticTextIntoOverlayPass() {
+    @Test fun editorRendererUnifiesTextsAndOverlaysIntoOnePass() {
         val project = Project(
             id = "fold", name = "Fold",
             clips = listOf(TimelineClip("c1", "/a.mp4", MediaKind.VIDEO, 10.0)),
@@ -382,9 +382,9 @@ Final cue
         )
         val infos = mapOf("/a.mp4" to videoInfo.copy(path = "/a.mp4"))
         val plan = EditorRenderer.build(project, infos, "/tmp/work", "/out.mp4", "/fonts", { it?.let { f -> "/fonts/$f" } }, true)
-        // P3.1: no separate static-text burn pass when overlays carry the titles.
+        // P3.1: one fused pass carries titles and overlays; no separate burns.
         assertTrue(plan.steps.none { it.label == "Burning text overlays" })
-        val overlayStep = plan.steps.first { it.label == "Compositing overlays" }
+        val overlayStep = plan.steps.first { it.label == "Rendering texts & overlays" }
         val fc = overlayStep.args[overlayStep.args.indexOf("-filter_complex") + 1]
         assertTrue(fc.contains("drawtext="))
         assertTrue(fc.contains("[txt]"))
