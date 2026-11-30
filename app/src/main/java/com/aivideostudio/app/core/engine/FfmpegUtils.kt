@@ -43,6 +43,30 @@ object FfmpegUtils {
         return (durationSec * totalKbps * 1000 / 8).toLong().coerceAtLeast(0)
     }
 
+    /**
+     * Rough wall-clock render estimate (seconds). Models each video encode as a
+     * multiple of realtime scaled by resolution, frame rate, codec, and the quality
+     * preset, multiplied by the number of video-encode passes. A heuristic for an
+     * ETA label — not a guarantee; actual speed depends on the device.
+     */
+    fun estimateRenderSeconds(
+        durationSec: Double,
+        width: Int,
+        height: Int,
+        fps: Int,
+        codec: String,
+        quality: String,
+        passes: Int,
+    ): Double {
+        if (durationSec <= 0) return 0.0
+        val pixelFactor = (width.toLong() * height) / (1920.0 * 1080.0)
+        val fpsFactor = fps.coerceAtLeast(1) / 30.0
+        val codecFactor = if (codec == "hevc") 2.0 else 1.0
+        val presetFactor = when (quality) { "high" -> 1.4; "small" -> 0.7; else -> 1.0 }
+        val perPassRealtime = 1.2 * pixelFactor * fpsFactor * codecFactor * presetFactor
+        return durationSec * perPassRealtime * passes.coerceAtLeast(1)
+    }
+
     /** Quote a single argument for FFmpegKit's command-string parser. */
     fun quote(arg: String): String {
         if (arg.isEmpty()) return "''"
