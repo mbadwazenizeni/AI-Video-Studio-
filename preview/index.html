@@ -15,6 +15,7 @@
   .banner{max-width:900px;text-align:center;margin-bottom:18px}
   .banner h1{font-size:20px;background:linear-gradient(90deg,var(--violet),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
   .banner p{color:var(--mid);font-size:13px;margin-top:6px}
+  .banner code{background:var(--card);border:1px solid #2e2e46;border-radius:6px;padding:1px 6px;font-size:11px;color:var(--cyan)}
   .phone{width:390px;height:800px;background:var(--ink);border-radius:44px;border:10px solid #1d1d2b;box-shadow:0 30px 80px rgba(0,0,0,.6),0 0 0 1px #2c2c40;overflow:hidden;position:relative;display:flex;flex-direction:column}
   .statusbar{height:30px;display:flex;justify-content:space-between;align-items:center;padding:0 22px;font-size:11px;color:var(--mid);flex:none}
   .screen{flex:1;overflow-y:auto;padding:14px 16px 20px;scrollbar-width:thin;scrollbar-color:#333 transparent}
@@ -65,14 +66,14 @@
   .field input[type=range]{width:100%;accent-color:var(--cyan)}
   .rangeval{float:right;color:var(--cyan);font-size:11.5px}
   .toggle{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:13px}
-  .sw{width:42px;height:24px;border-radius:14px;background:#33334c;position:relative;cursor:pointer;transition:.15s}
+  .sw{width:42px;height:24px;border-radius:14px;background:#33334c;position:relative;cursor:pointer;transition:.15s;flex:none}
   .sw::after{content:'';position:absolute;width:18px;height:18px;border-radius:50%;background:#888;top:3px;left:3px;transition:.15s}
   .sw.on{background:var(--violet)}.sw.on::after{left:21px;background:#fff}
   .pick{border:1.5px dashed #3c3c5a;border-radius:13px;padding:16px;text-align:center;color:var(--mid);font-size:12.5px;cursor:pointer;margin-bottom:14px}
   .pick:hover{border-color:var(--cyan);color:var(--cyan)}
   .result{background:var(--elev);border-radius:14px;padding:15px;margin-top:14px}
   .result b{color:var(--ok)}
-  .stage{color:var(--cyan);font-size:13px;margin-bottom:8px}
+  .stage-txt{color:var(--cyan);font-size:13px;margin-bottom:8px}
   .timeline{background:var(--card);border-radius:14px;padding:12px;margin-bottom:10px}
   .timeline .clip{display:flex;align-items:center;gap:8px;background:var(--elev);border-radius:10px;padding:9px;margin-bottom:7px;font-size:12px}
   .timeline .clip .grip{color:#555;cursor:grab}
@@ -87,18 +88,81 @@
   .empty .big{font-size:34px;display:block;margin-bottom:10px}
   .pill{display:inline-block;font-size:10px;padding:3px 8px;border-radius:8px;background:rgba(52,211,153,.14);color:var(--ok);margin-left:6px}
   .note{font-size:11px;color:var(--mid);background:var(--card);border-radius:10px;padding:10px;margin-top:12px;line-height:1.5}
+  .tag{display:inline-block;font-size:9px;background:rgba(244,114,182,.15);color:var(--pink);border-radius:6px;padding:2px 6px;margin-left:6px;vertical-align:middle;letter-spacing:.5px}
+  /* ── interactive timeline editor ─────────────────────────── */
+  .ruler{position:relative;height:36px;background:var(--card);border-radius:12px;margin-bottom:6px;cursor:ew-resize;overflow:hidden;touch-action:none;user-select:none;border:1px solid #26263c}
+  .ruler .tick{position:absolute;top:8px;bottom:0;width:1px;background:#2e2e46}
+  .ruler .tlabel{position:absolute;top:2px;font-size:8.5px;color:#55536e;transform:translateX(3px)}
+  .playhead{position:absolute;top:0;bottom:0;width:2px;background:var(--cyan);z-index:2;box-shadow:0 0 8px rgba(34,211,238,.8)}
+  .playhead::before{content:'';position:absolute;top:0;left:-5px;border:6px solid transparent;border-top:8px solid var(--cyan)}
+  .snapbtn{background:none;border:none;color:var(--cyan);font-size:10.5px;cursor:pointer;padding:2px 4px}
+  .snapbtn.off{color:var(--mid)}
+  .trackline{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;margin-bottom:10px}
+  .clipblock{background:linear-gradient(160deg,#2c2150,#3b2a63);border:1.5px solid transparent;border-radius:12px;min-width:52px;padding:9px 9px 8px;cursor:pointer;overflow:hidden}
+  .clipblock.img{background:linear-gradient(160deg,#0f3a47,#155e75)}
+  .clipblock.sel{border-color:var(--cyan);box-shadow:0 0 0 1px rgba(34,211,238,.5),0 0 18px rgba(34,211,238,.15)}
+  .clipblock b{font-size:10.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .clipblock span{font-size:9px;color:#c7c4dd}
+  .clipblock .frz{color:#ffd97a}
+  .editor-toolbar{display:flex;gap:6px;margin:0 0 12px}
+  .ibtn{flex:1;background:var(--elev);border:1px solid #34344c;color:var(--text);border-radius:11px;padding:7px 2px;font-size:13px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+  .ibtn span{font-size:8.5px;color:var(--mid)}
+  .ibtn:hover{border-color:var(--cyan)}
+  .ibtn.on{border-color:var(--cyan);background:rgba(34,211,238,.08)}
+  .ibtn.on span{color:var(--cyan)}
+  .ibtn:disabled{opacity:.35;pointer-events:none}
+  /* ── overlays: free transform stage + keyframes ─────────── */
+  .stage{position:relative;height:150px;background:radial-gradient(600px 300px at 50% 120%,#1d2b47,#0d0d18);border-radius:14px;overflow:hidden;border:1px solid #26263c;touch-action:none;margin-bottom:4px}
+  .stage .safe{position:absolute;inset:12px;border:1px dashed #2f2f48;border-radius:10px;pointer-events:none}
+  .ghost{position:absolute;transform:translate(-50%,-50%);font-size:26px;cursor:grab;user-select:none;filter:drop-shadow(0 2px 6px rgba(0,0,0,.65));line-height:1}
+  .ghost.sel{outline:1.5px dashed var(--cyan);outline-offset:4px;border-radius:6px}
+  .ghost.title-ghost{font-size:15px;font-weight:800;color:#fff;text-shadow:0 2px 0 #000,0 0 12px rgba(0,0,0,.75);white-space:nowrap;letter-spacing:.5px}
+  .kf-toolbar{display:flex;gap:6px;align-items:center;margin:8px 0 4px}
+  .kf-toolbar select{flex:1;background:var(--card);border:1px solid #30304a;color:var(--text);border-radius:9px;padding:8px;font-size:12px}
+  .kf-lane{position:relative;height:16px;background:#12121d;border-radius:8px;margin:6px 0 8px;overflow:hidden}
+  .kf-diamond{position:absolute;top:3px;width:9px;height:9px;background:var(--cyan);transform:rotate(45deg);border-radius:2px;box-shadow:0 0 6px rgba(34,211,238,.7)}
+  .kf-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:4px}
+  .kf-chip{background:var(--elev);border:1px solid #3a3a58;color:var(--cyan);font-size:9.5px;border-radius:8px;padding:4px 7px;display:flex;gap:7px;align-items:center}
+  .kf-chip .ease{color:var(--warn);cursor:pointer;text-decoration:underline dotted}
+  .kf-chip button{background:none;border:none;color:var(--mid);cursor:pointer;font-size:11px;padding:0}
+  /* ── voiceover recording ─────────────────────────────────── */
+  .rec-card{background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.4);border-radius:14px;padding:12px;display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+  .rec-dot{width:9px;height:9px;border-radius:50%;background:var(--bad);display:inline-block;animation:pulse 1s infinite;margin-right:8px;vertical-align:middle}
+  @keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.75)}}
+  .duckrow{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--elev);border-radius:10px;padding:8px 11px;margin:6px 0;font-size:11.5px}
+  /* ── pickers, templates, whats-new ───────────────────────── */
+  .sticker-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+  .sticker-cell{background:var(--card);border:1px solid #2e2e46;border-radius:12px;padding:14px 6px;text-align:center;cursor:pointer;font-size:25px}
+  .sticker-cell span{display:block;font-size:10px;color:var(--mid);margin-top:5px}
+  .sticker-cell:hover{border-color:var(--cyan)}
+  .tpl-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px}
+  .tpl-card{background:var(--card);border:1px solid #2e2e46;border-radius:14px;padding:12px;cursor:pointer;transition:.15s}
+  .tpl-card:hover{border-color:var(--cyan);transform:translateY(-1px)}
+  .tpl-ico{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:17px;background:rgba(139,92,246,.18);margin-bottom:8px}
+  .tpl-card b{font-size:12px;display:block;margin-bottom:3px}
+  .tpl-card span{font-size:10px;color:var(--mid);line-height:1.45;display:block}
+  .newitem{display:flex;gap:11px;align-items:center;background:var(--card);border:1px solid #2a2a40;border-radius:12px;padding:10px 12px;margin-bottom:8px;cursor:pointer;transition:.15s}
+  .newitem:hover{border-color:var(--cyan)}
+  .ni-ico{font-size:17px;flex:none}
+  .newitem b{font-size:11.5px;display:block}
+  .newitem span{font-size:10px;color:var(--mid)}
+  .size-est{text-align:center;font-size:11px;color:var(--mid);margin:10px 0 0}
+  .size-est b{color:var(--cyan)}
+  .toast{position:absolute;bottom:78px;left:50%;transform:translateX(-50%) translateY(8px);background:#232336;border:1px solid #3b3b58;color:var(--text);font-size:11.5px;padding:9px 16px;border-radius:12px;z-index:60;opacity:0;pointer-events:none;transition:.25s;max-width:92%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   @media(max-width:440px){body{padding:0}.banner{display:none}.phone{width:100vw;height:100vh;border-radius:0;border:none}}
 </style>
 </head>
 <body>
 <div class="banner">
   <h1>AI Video Studio — interactive design preview</h1>
-  <p>This mirrors the real Android app (Kotlin + Jetpack Compose) in this repo. Click around: tools, AI services, editor and settings all respond. Renders are simulated here; on the phone they run through FFmpeg.</p>
+  <p>Mirrors the Android app as of <code>main @ eb486cc</code> — PRs #1–#47 merged (timeline editor, keyframes, voiceover, LUTs, templates).<br>Click around: tools, AI services, editor and settings all respond. Renders are simulated here; on the phone they run through FFmpeg.</p>
 </div>
 <div class="phone">
   <div class="statusbar"><span>9:41</span><span>AI Video Studio</span><span>🔋 87%</span></div>
   <div class="screen" id="screen"></div>
   <div class="nav" id="nav"></div>
+  <div class="toast" id="toast"></div>
 </div>
 <script>
 const PLATFORMS=["YouTube 4K","YouTube HD","YouTube Shorts","Facebook Feed","Facebook Reels","Instagram Feed","Instagram Portrait","Instagram Reels","Instagram Stories","TikTok","X / Twitter","Snapchat","LinkedIn","Pinterest","WhatsApp Status","Custom 4K UHD"];
@@ -168,15 +232,29 @@ const AI=[
  ["audio_master","🎚️","AI Audio Mastering","Studio balance & loudness"],
  ["video_effects","✨","AI Video Effects","Generative restyling (Gen-4 Aleph)"],
  ["lyrics_studio","🎤","Lyrics & Album Covers","Write songs + design cover art"],
- ["music_from_lyrics","💿","Lyrics → Song","Vocals in any genre (ACE-Step)"],
+ ["music_from_lyrics","💿","Lyrics → Song","Vocals in any genre (Suno)"],
  ["restyle_captions","🔤","Restyle Captions","SRT / VTT / styled ASS"],
  ["viral_templates","🔥","Viral Template Studio","Trending templates per platform"],
  ["outfit_change","👗","AI Wardrobe Change","Change dressing in videos & photos"],
 ];
 const NAV=[["home","🏠","Home"],["tools","🧰","Tools"],["ai","✨","AI Studio"],["projects","🎬","Projects"],["settings","⚙️","Settings"]];
-let tab="home", jobs=[], projects=[{name:"Launch Teaser",clips:3,platform:"TikTok",updated:"today 14:02"}], toolFilter="All", aiJobs=[];
+const STICKERS=[["❤️","Heart"],["⭐","Star"],["⚡","Lightning"],["➡️","Arrow"],["💬","Speech bubble"],["🆕","NEW badge"]];
+const TITLE_STYLES=[["Viral Bold (Yellow)","POP"],["Beast Pop","POP"],["Neon Glow","FADE"],["TikTok Classic Box",""],["Bebas Clean",""],["Archivo Headline","SLIDE_UP"],["Terminal Typewriter","TYPEWRITER"],["Karaoke Highlight","KARAOKE"],["Sunset Gradient","FADE"],["Minimal Clean",""],["Quote Serif","FADE"],["Meme Impact",""]];
+const TEMPLATES=[
+ ["viral_reel","⚡","Viral Reel","Three fast clips, hook title + call-to-action",3,"Instagram Reels"],
+ ["photo_slideshow","🖼️","Photo Slideshow","Four photos, fades and a centered title",4,"Instagram Feed"],
+ ["quote_card","💬","Quote Card","Backdrop with an animated quote",1,"Instagram Portrait"],
+ ["before_after","🔀","Before / After","Two clips labeled BEFORE and AFTER",2,"YouTube Shorts"],
+];
+const TEMPLATE_CLIPS={viral_reel:["slot_1.mp4","slot_2.mp4","slot_3.mp4"],photo_slideshow:["photo_1.jpg","photo_2.jpg","photo_3.jpg","photo_4.jpg"],quote_card:["backdrop.jpg"],before_after:["before.mp4","after.mp4"]};
+const EASINGS=["LINEAR","EASE_IN","EASE_OUT","EASE_IN_OUT"];
+const uid=()=>Math.random().toString(36).slice(2,10);
+let tab="home", jobs=[], toolFilter="All", aiJobs=[];
+let projects=[{name:"Launch Teaser",clips:3,platform:"TikTok",updated:"today 14:02"}];
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmtT=s=>{s=Math.max(0,+s||0);const m=Math.floor(s/60),sec=s%60;return m+':'+(sec<10?'0':'')+sec.toFixed(1);};
+function toast(msg){const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('show'),2600);}
 
 function renderNav(){
   $("#nav").innerHTML=NAV.map(([id,ico,label])=>`<button class="${tab===id?'on':''}" onclick="go('${id}')"><span class="ico">${ico}</span>${label}</button>`).join("");
@@ -193,9 +271,17 @@ function render(){
 }
 function home(){
   const feat=["auto_captions","background_ai","platform_resize","slideshow","compress_video","voice_changer"].map(id=>TOOLS.find(t=>t[0]===id));
+  const whatsnew=[
+    ["✂️","Split & duplicate at the playhead","The #1 editor action — tap Split with the cyan playhead inside any clip","openEditor()"],
+    ["🎙","Voiceover at the playhead","Record mic narration that lands exactly where the playhead sits","openEditor()"],
+    ["◆","Keyframed overlays & free transform","Drag on the stage, animate opacity / X / Y / scale over time","openEditor()"],
+    ["🎬","Timeline templates & stickers","Viral Reel, Before/After, quote cards + bundled sticker pack","go('projects')"],
+  ];
   return `<div class="hero"><div class="kicker">✨ AI VIDEO STUDIO</div><h2>Create. Edit. Go viral.</h2>
   <p>${TOOLS.length} offline tools · ${AI.length} AI services · up to 4K UHD</p>
-  <div class="row"><button class="btn white" onclick="openEditor()">▶ New Project</button><button class="btn ghost" onclick="alert('File manager: cut · copy · paste · rename · share\\n(full implementation in the Android app)')">📁 Files</button></div></div>
+  <div class="row"><button class="btn white" onclick="openEditor()">▶ New Project</button><button class="btn ghost" onclick="toast('File manager: cut · copy · paste · rename · share (full implementation in the Android app)')">📁 Files</button></div></div>
+  <h3 class="sec">🆕 Fresh in this build <a onclick="go('projects')">Projects →</a></h3>
+  ${whatsnew.map(([i,b,s,fn])=>`<div class="newitem" onclick="${fn}"><span class="ni-ico">${i}</span><span><b>${b}</b><span>${s}</span></span></div>`).join("")}
   <h3 class="sec">Quick tools <a onclick="go('tools')">All ${TOOLS.length} →</a></h3>
   <div class="grid">${feat.map(t=>toolCard(t)).join("")}</div>
   <h3 class="sec">Recent jobs</h3>${jobs.length?jobs.slice(0,4).map(jobCard).join(""):`<div class="empty"><span class="big">🎬</span>Your renders will appear here.<br>Pick a tool to start.</div>`}`;
@@ -217,20 +303,29 @@ function ai(){
   ${aiJobs.length?`<h3 class="sec">AI jobs</h3>${aiJobs.map(j=>`<div class="job"><div class="top"><span class="dot" style="background:${j.done?'var(--ok)':'var(--cyan)'}"></span><b style="flex:1">${j.title}</b><span class="muted">${j.done?'Done ✓':j.stage}</span></div>${j.done?'':`<div class="bar"><i style="width:${j.p}%"></i></div>`}</div>`).join("")}`:''}`;
 }
 function projectsView(){
-  return `<h2 style="font-size:21px">Projects</h2><p class="muted" style="margin:4px 0 14px">Multi-clip timelines with audio, text & overlays</p>
-  <button class="btn primary" onclick="openEditor()">＋ New Project</button>
-  <h3 class="sec">Saved</h3>${projects.map(p=>`<div class="job" style="cursor:pointer" onclick="openEditor()"><div class="top">🎬<b style="flex:1;margin-left:6px">${esc(p.name)}</b><span class="muted">${p.updated}</span></div><div class="muted" style="margin-top:5px">${p.clips} clips · ${p.platform}</div></div>`).join("")}`;
+  return `<h2 style="font-size:21px">Projects</h2><p class="muted" style="margin:4px 0 14px">Multi-clip timelines · audio, text & overlays · portable .aivs bundles</p>
+  <div style="display:flex;gap:8px;margin-bottom:6px"><button class="btn primary" style="flex:1.4" onclick="openEditor()">＋ New Project</button><button class="btn small" style="flex:1;padding:14px 8px" onclick="toast('In the app: pick a .aivs bundle — media, timeline, overlays & settings merge in')">⬇ Import .aivs</button></div>
+  <h3 class="sec">Start from a template</h3>
+  <div class="tpl-grid">${TEMPLATES.map(([id,ico,name,desc,slots,plat])=>`<div class="tpl-card" onclick="applyTemplate('${id}')"><div class="tpl-ico">${ico}</div><b>${name}</b><span>${desc}</span><span style="margin-top:6px;color:var(--cyan)">${slots} slot${slots>1?'s':''} · ${plat}</span></div>`).join("")}</div>
+  <h3 class="sec">Saved</h3>${projects.map(p=>`<div class="job" style="cursor:pointer" onclick="openEditor()"><div class="top">🎬<b style="flex:1;margin-left:6px">${esc(p.name)}</b><button class="btn small" style="padding:5px 9px;font-size:11px" onclick="event.stopPropagation();toast('Exported: ${esc(p.name).replace(/[^A-Za-z0-9_-]+/g,'_')}.aivs — media + timeline + settings')">📤 .aivs</button><span class="muted" style="font-size:10.5px">${p.updated}</span></div><div class="muted" style="margin-top:5px">${p.clips} clip${p.clips===1?'':'s'} · ${p.platform}</div></div>`).join("")}`;
+}
+function applyTemplate(id){
+  const t=TEMPLATES.find(x=>x[0]===id);if(!t)return;
+  const clips=(TEMPLATE_CLIPS[id]||[]).length;
+  projects.unshift({name:t[2],clips,platform:t[5],updated:"just now"});
+  toast(`Created from ${t[2]} — pick your ${clips} file${clips>1?'s':''} in the app`);
+  render();
 }
 function settings(){
   return `<h2 style="font-size:21px;margin-bottom:14px">Settings</h2>
   <div class="job"><b style="font-size:13.5px">👤 Account (AI services)</b><p class="muted" style="margin:8px 0 10px">Sign in to unlock the 14 online AI services. Offline tools never need an account.</p>
   <div class="field"><input type="text" placeholder="Email"></div><div class="field"><input type="text" placeholder="Password"></div>
-  <div style="display:flex;gap:8px"><button class="btn small" onclick="alert('Supabase Auth sign-in (real in the Android app)')">Sign in</button><button class="btn small" onclick="alert('Creates a Supabase account; email confirmation per project settings')">Create account</button></div></div>
+  <div style="display:flex;gap:8px"><button class="btn small" onclick="toast('Supabase Auth sign-in (real in the Android app)')">Sign in</button><button class="btn small" onclick="toast('Creates a Supabase account; email confirmation per project settings')">Create account</button></div></div>
   <h3 class="sec">Preferences</h3>
   ${toggleRow("Save results to gallery","Copy renders into Movies / Music / Pictures",true)}
   ${toggleRow("Enable AI services","Hide online services to work fully offline",true)}
   <div class="field"><label>Default export platform</label><select>${PLATFORMS.map(p=>`<option ${p==="TikTok"?"selected":""}>${p}</option>`).join("")}</select></div>
-  <h3 class="sec">About</h3><div class="job"><b>AI Video Studio 1.0.0</b><p class="muted" style="margin-top:6px;line-height:1.5">Offline: FFmpeg (maintained FFmpegKit) · Vosk speech AI · ML Kit segmentation.<br>Online: Supabase Edge Functions → Replicate / OpenAI.<br>Fonts: Anton, Bebas Neue, Archivo Black, Montserrat (OFL).</p></div>`;
+  <h3 class="sec">About</h3><div class="job"><b>AI Video Studio 1.0.0</b><p class="muted" style="margin-top:6px;line-height:1.55">Offline: FFmpeg (maintained FFmpegKit) · Vosk speech AI · ML Kit segmentation.<br>Online: Supabase Edge Functions → Groq · Gemini · Suno · Luma · Replicate.<br>Fonts: Anton, Bebas Neue, Archivo Black, Montserrat (OFL).<br>Build: main @ eb486cc · PRs #1–#47 · keyframes, composite preview, voiceover, LUTs, templates.</p></div>`;
 }
 function toggleRow(t,s,on){return `<div class="toggle"><div><div>${t}</div><div class="muted" style="font-size:11px">${s}</div></div><div class="sw ${on?'on':''}" onclick="this.classList.toggle('on')"></div></div>`;}
 function jobCard(j){return `<div class="job"><div class="top"><span class="dot" style="background:${j.done?'var(--ok)':'var(--cyan)'}"></span><b style="flex:1">${esc(j.title)}</b><span class="muted">${j.done?'Done ✓':j.stage}</span></div>${j.done?`<div style="margin-top:9px;display:flex;gap:7px"><button class="btn small">Open</button><button class="btn small">Share</button></div>`:`<div class="bar"><i style="width:${j.p}%"></i></div>`}</div>`;}
@@ -249,14 +344,14 @@ function toolParams(id){
     case "convert_audio": case "extract_audio": return sel("Output format",["MP3","M4A (AAC)","WAV","OGG Vorbis","Opus","FLAC","AIFF"]);
     case "auto_captions": return sel("Caption style",STYLES)+sel("Speech language",["English","Spanish","French","German","Portuguese","Russian","Chinese","Hindi","Swahili"])+range("Words per caption",3,10,6)+sel("Position",["Bottom","Center","Top"]);
     case "background_ai": return sel("Mode",["Blur background","Remove (solid color)","Replace with image/video","Green-screen key"])+range("Blur strength",4,40,18);
-    case "add_text": case "image_text": case "quote_video": return `<div class="field"><label>Your text or quote</label><textarea>MAKE IT VIRAL</textarea></div>`+sel("Font style",STYLES)+sel("Position",["Top","Center","Bottom"]);
+    case "add_text": case "image_text": case "quote_video": return `<div class="field"><label>Your text or quote</label><textarea>MAKE IT VIRAL</textarea></div>`+sel("Font style",STYLES)+sel("Animation",["POP","FADE","TYPEWRITER","KARAOKE","SLIDE_UP","None"])+sel("Position",["Top","Center","Bottom"]);
     case "trim_video": case "trim_audio": return range("Start (sec)",0,60,0,"s")+range("End (sec, 0 = to end)",0,60,0,"s");
     case "join_videos": return sel("Transition",["Fade","Dissolve","Wipe left","Slide up","Circle open","Pixelize","Radial"])+range("Transition length",0.2,2,0.6,"s");
     case "compress_video": return range("Target size (MB, 0 = auto)",0,500,0,"MB")+sel("Compression",["Light (CRF 23)","Medium (CRF 28)","Strong (CRF 32)"]);
     case "voice_changer": case "video_voice_changer": return sel("Voice",VOICES);
     case "audio_eq": case "video_eq": return range("Bass",-12,12,4,"dB")+range("Treble",-12,12,2,"dB")+range("Echo delay (0 = off)",0,1000,0,"ms")+range("Echo decay",0,0.9,0.35);
     case "video_fade": case "audio_fade": return range("Fade in",0,10,1,"s")+range("Fade out",0,10,1.5,"s");
-    case "photo_effects": case "color_grade": return sel("Effect",LOOKS)+range("Brightness",-50,50,0)+range("Contrast",50,200,100)+range("Saturation",0,300,100);
+    case "photo_effects": case "color_grade": return sel("Effect",LOOKS)+sel("LUT (.cube)",["None — use looks","teal_orange.cube","fuji_400h.cube","kodak_gold.cube"])+range("Brightness",-50,50,0)+range("Contrast",50,200,100)+range("Saturation",0,300,100);
     case "speed_video": return range("Speed",0.25,4,2,"×");
     case "video_volume": case "audio_volume": return range("Volume",0,4,1.5,"×");
     case "split_video": return range("Number of parts",2,12,2);
@@ -270,7 +365,7 @@ function toolParams(id){
 }
 function openTool(id){
   const t=TOOLS.find(x=>x[0]===id);
-  const el=sheet(t[2],`<p class="muted" style="margin-bottom:14px">${t[3]} — runs fully offline on your device.</p>
+  sheet(t[2],`<p class="muted" style="margin-bottom:14px">${t[3]} — runs fully offline on your device.</p>
   <div class="pick" onclick="this.innerHTML='📎 sample_clip.mp4 · 12.0s · 1920×1080 ✓'">＋ Pick ${t[4]==="Audio"?"audio":t[4]==="Photos"?"photo":"video"} file(s)</div>
   ${toolParams(id)}<div id="runarea"><button class="btn primary" onclick="runTool('${id}',this)">▶ Run ${t[2]}</button></div>
   <div class="note">In the Android app this executes a real FFmpeg pipeline with live progress, cancel, gallery export and sharing.</div>`);
@@ -279,7 +374,7 @@ function runTool(id,btn){
   const t=TOOLS.find(x=>x[0]===id);
   const area=btn.closest("#runarea")||btn.parentElement;
   const stages=["Preparing","Processing with FFmpeg","Finalizing"];let p=0,si=0;
-  area.innerHTML=`<div class="result"><div class="stage" id="st">Preparing</div><div class="bar"><i id="pb" style="width:2%"></i></div><div class="muted" style="margin-top:7px" id="pc">2%</div></div>`;
+  area.innerHTML=`<div class="result"><div class="stage-txt" id="st">Preparing</div><div class="bar"><i id="pb" style="width:2%"></i></div><div class="muted" style="margin-top:7px" id="pc">2%</div></div>`;
   const job={title:t[2],stage:"Working",p:2,done:false};jobs.unshift(job);
   const iv=setInterval(()=>{p+=3+Math.random()*7;if(p>=100){p=100;clearInterval(iv);job.done=true;
     area.innerHTML=`<div class="result"><b>Done ✓</b><div class="muted" style="margin:7px 0 10px">${t[0]}_${Date.now()%100000}.mp4 · saved to gallery</div><div style="display:flex;gap:8px"><button class="btn small">Open</button><button class="btn small">Share</button></div></div>`;
@@ -300,13 +395,13 @@ function openAi(id){
   ${id==="translate_captions"?sel("Target language",["Spanish","French","German","Portuguese","Swahili","Arabic","Hindi","Chinese","Japanese","Korean","Zulu","Chichewa"]):''}
   ${id==="outfit_change"?sel("Apply to",["Whole video (AI video edit)","Single photo / frame"]):''}
   <div id="runarea"><button class="btn cyan" onclick="runAi('${id}',this)">✨ Generate</button></div>
-  <div class="note">Real flow: upload → Supabase Edge Function → Replicate/OpenAI → poll → download → on-device finishing (mux audio, loudness, 4K upscale).</div>`);
+  <div class="note">Real flow: upload → Supabase Edge Function → Groq / Suno / Luma / Replicate → poll → download → on-device finishing (mux audio, loudness, 4K upscale).</div>`);
   el.querySelector(".pill").textContent="online";el.querySelector(".pill").style.background="rgba(34,211,238,.14)";el.querySelector(".pill").style.color="var(--cyan)";
 }
 function runAi(id,btn){
   const a=AI.find(x=>x[0]===id);const area=btn.parentElement;
-  const stages=["Uploading inputs…","AI is generating… (Replicate)","Downloading result…","Finishing on device (4K / mux)…"];let p=0;
-  area.innerHTML=`<div class="result"><div class="stage" id="st">${stages[0]}</div><div class="bar"><i id="pb" style="width:2%"></i></div></div>`;
+  const stages=["Uploading inputs…","AI is generating…","Downloading result…","Finishing on device (4K / mux)…"];let p=0;
+  area.innerHTML=`<div class="result"><div class="stage-txt" id="st">${stages[0]}</div><div class="bar"><i id="pb" style="width:2%"></i></div></div>`;
   const job={title:a[2],stage:"Generating",p:2,done:false};aiJobs.unshift(job);
   const iv=setInterval(()=>{p+=2+Math.random()*5;if(p>=100){clearInterval(iv);job.done=true;
     area.innerHTML=`<div class="result"><b>Generated ✓</b><div class="muted" style="margin:7px 0 10px">${a[0]}_output.mp4 · 4K UHD · saved to gallery</div><div style="display:flex;gap:8px"><button class="btn small">Open</button><button class="btn small">Share</button></div></div>`;
@@ -315,22 +410,264 @@ function runAi(id,btn){
     const st=area.querySelector("#st");if(st){st.textContent=stages[si];area.querySelector("#pb").style.width=p+"%";}
   },220);
 }
+
+/* ════════════════════════════════════════════════════════════
+   Timeline Editor — mirrors the real Compose editor as of eb486cc
+   ════════════════════════════════════════════════════════════ */
+let ED=null;
+const clipStarts=()=>{let acc=0;return ED.clips.map(c=>{const s=acc;acc+=c.dur;return s;});};
+const totalDur=()=>ED.clips.reduce((a,c)=>a+c.dur,0);
+
 function openEditor(){
+  ED={name:"My Project",
+    clips:[
+      {id:uid(),name:"clip_01.mp4",kind:"video",dur:6.0,speed:1,reverse:false,lut:""},
+      {id:uid(),name:"photo_02.jpg",kind:"image",dur:4.0,speed:1,reverse:false,lut:""}
+    ],
+    audio:[{id:uid(),name:"afrobeat_track.mp3",duck:true,denoise:false,loudnorm:true}],
+    overlays:[], playhead:0, selectedId:null, snapping:true,
+    recording:false, recT:0, exportRes:"1080", codec:"H.264", quality:1.0};
   const el=sheet("Timeline Editor",`
-  <div class="field"><label>Project name</label><input type="text" value="My Project"></div>
-  <div class="timeline"><div class="track v">🎬 clip_01.mp4 — 0:00 → 0:06</div><div class="track v" style="width:70%">🖼️ photo_02.jpg — 4s</div><div class="track a">🎵 afrobeat_track.mp3</div><div class="track t" style="width:55%">🔤 “MAKE IT VIRAL” — Beast Pop</div></div>
-  <h3 class="sec">Clips</h3>
-  <div class="timeline" id="clips">
-    <div class="clip"><span class="grip">⠿</span><b>1. clip_01.mp4</b><span class="muted">6.0s</span><button class="del" onclick="this.parentElement.remove()">✕</button></div>
-    <div class="clip"><span class="grip">⠿</span><b>2. photo_02.jpg</b><span class="muted">4.0s</span><button class="del" onclick="this.parentElement.remove()">✕</button></div>
+  <div class="field"><label>Project name</label><input type="text" value="${ED.name}" oninput="ED.name=this.value"></div>
+
+  <div class="ruler" id="ruler"><div id="ticks"></div><div class="playhead" id="playhead"></div></div>
+  <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:var(--mid);margin-bottom:8px">
+    <span id="timecur">0:00.0</span>
+    <button class="snapbtn" id="snapBtn" onclick="toggleSnap(this)">Snap: On</button>
+    <span id="timetotal">0:10.0</span>
   </div>
-  <button class="btn small" style="width:100%;margin-bottom:14px" onclick="const c=document.createElement('div');c.className='clip';c.innerHTML='<span class=grip>⠿</span><b>3. new_clip.mp4</b><span class=muted>5.0s</span><button class=del onclick=this.parentElement.remove()>✕</button>';document.getElementById('clips').appendChild(c)">＋ Add clips or photos</button>
-  ${range("Trim start",0,10,0,"s")}${range("Speed",0.25,4,1,"×")}${range("Volume",0,2,1,"×")}${range("Fade in",0,5,0.5,"s")}${range("Fade out",0,5,0.5,"s")}
-  ${sel("Transition",["Hard cut","Fade","Dissolve","Wipe left","Circle open","Pixelize"])}${sel("Look",LOOKS)}
-  <h3 class="sec">Export</h3>${sel("Platform preset",PLATFORMS)}${sel("Reframe mode",["Fit (blur bars)","Fill (crop)","Stretch"])}
-  <div id="runarea"><button class="btn primary" onclick="runTool('join_videos',this)">▶ Export video</button></div>
-  <div class="note">The real editor renders per-clip normalization → concat/xfade → audio mix (adelay + amix) → drawtext overlays → PiP compositing, all on device.</div>`);
-  el.querySelector(".pill").textContent="offline";
+  <div class="trackline" id="trackline"></div>
+  <div class="editor-toolbar">
+    <button class="ibtn" id="btnSplit" onclick="splitSelected()">✂️<span>Split</span></button>
+    <button class="ibtn" onclick="duplicateSelected()">⧉<span>Duplicate</span></button>
+    <button class="ibtn" onclick="freezeSelected()">❄️<span>Freeze</span></button>
+    <button class="ibtn" id="btnReverse" onclick="reverseSelected()">⏪<span>Reverse</span></button>
+    <button class="ibtn" onclick="addOverlay('sticker')">🌟<span>Sticker</span></button>
+    <button class="ibtn" onclick="addOverlay('title')">🔤<span>Title</span></button>
+  </div>
+  <div id="clipPanel"></div>
+
+  <h3 class="sec">Music & voice tracks</h3>
+  <div id="audioSection"></div>
+
+  <h3 class="sec">Overlays & text</h3>
+  <div class="stage" id="stage"><div class="safe"></div></div>
+  <div class="muted" style="font-size:9.5px;text-align:center;margin-bottom:8px">Drag a ghost on the stage — its X/Y update live (free transform)</div>
+  <div id="overlayList"></div>
+
+  <h3 class="sec">Export</h3>
+  ${sel("Platform preset",PLATFORMS)}
+  ${sel("Reframe mode",["Fit (blur bars)","Fit (black bars)","Fill (crop)","Stretch"])}
+  <div class="field"><label>Resolution<span class="rangeval"></span></label><select id="exRes" onchange="ED.exportRes=this.value;updateEstimate()"><option value="auto">Auto (match source)</option><option value="720">720p</option><option value="1080" selected>1080p Full HD</option><option value="2160">4K UHD (2160p)</option></select></div>
+  <div class="field"><label>Codec</label><select id="exCodec" onchange="ED.codec=this.value;updateEstimate()"><option>H.264</option><option>HEVC</option></select></div>
+  <div class="field"><label>Quality <span class="rangeval" id="qVal">High</span></label><input type="range" min="0" max="2" step="1" value="2" oninput="ED.quality=[0.6,0.8,1.2][+this.value];document.getElementById('qVal').textContent=['Small','Balanced','High'][+this.value];updateEstimate()"></div>
+  <div class="size-est">Estimated size: <b id="sizeEst">≈ 12 MB</b></div>
+  <div id="runarea" style="margin-top:10px"><button class="btn primary" onclick="runExport(this)">▶ Export video</button></div>
+  <div class="note">On the phone: per-clip normalization → concat/xfade → audio mix (adelay + amix, ducking, loudnorm) → ASS animated titles & keyframed overlays → PiP compositing → blur-pad 4K. Composite preview scrubs without a render. Renders here are simulated.</div>
+  `);
+  const ruler=el.querySelector("#ruler");
+  const seek=e=>{const r=ruler.getBoundingClientRect();const ratio=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width));ED.playhead=+(ratio*totalDur()).toFixed(2);positionPlayhead();updateSplitButton();};
+  ruler.addEventListener("pointerdown",e=>{e.preventDefault();ruler.setPointerCapture(e.pointerId);seek(e);ruler.onpointermove=seek;ruler.onpointerup=()=>ruler.onpointermove=null;});
+  renderTimeline(); renderAudio(); renderOverlays(); updateEstimate();
+}
+function toggleSnap(btn){ED.snapping=!ED.snapping;btn.textContent=ED.snapping?"Snap: On":"Snap: Off";btn.classList.toggle("off",!ED.snapping);}
+function renderTicks(){
+  const t=$("#ticks");if(!t)return;const tot=totalDur();let html="";
+  for(let s=1;s<tot;s++){html+=`<div class="tick" style="left:${(s/tot*100).toFixed(2)}%"></div>`;if(s%5===0)html+=`<div class="tlabel" style="left:${(s/tot*100).toFixed(2)}%">${s}s</div>`;}
+  t.innerHTML=html;
+}
+function positionPlayhead(){
+  const ph=$("#playhead");if(!ph)return;const tot=totalDur()||1;
+  ph.style.left=(ED.playhead/tot*100).toFixed(2)+"%";
+  $("#timecur").textContent=fmtT(ED.playhead);$("#timetotal").textContent=fmtT(tot);
+}
+function renderTimeline(){
+  if(!ED)return;
+  const track=$("#trackline");if(!track)return;
+  renderTicks();
+  track.innerHTML=ED.clips.map(c=>`<div class="clipblock ${c.kind==="image"?"img":""} ${ED.selectedId===c.id?"sel":""}" style="flex:${c.dur} 1 0" onclick="selectClip('${c.id}')"><b>${c.reverse?"⏪ ":""}${esc(c.name)}</b><span>${c.dur.toFixed(1)}s${c.lut?" · LUT":""}</span></div>`).join("");
+  positionPlayhead(); updateSplitButton(); renderClipPanel();
+}
+function selectedClip(){return ED?ED.clips.find(c=>c.id===ED.selectedId):null;}
+function selectedLocal(){
+  const i=ED.clips.findIndex(c=>c.id===ED.selectedId);if(i<0)return null;
+  const local=ED.playhead-clipStarts()[i];const c=ED.clips[i];
+  return {i,local,c};
+}
+function updateSplitButton(){
+  const b=$("#btnSplit");if(!b)return;const s=selectedLocal();
+  b.disabled=!(s&&s.local>=0.35&&s.local<=s.c.dur-0.35);
+  const rb=$("#btnReverse");const c=selectedClip();if(rb)rb.classList.toggle("on",!!(c&&c.reverse));
+}
+function selectClip(id){ED.selectedId=id;renderTimeline();}
+function splitSelected(){
+  const s=selectedLocal();if(!s){toast("Tap a clip to select it first");return;}
+  const {i,local,c}=s;
+  if(local<0.35||local>c.dur-0.35){toast("Move the playhead inside the selected clip");return;}
+  const a={...c,id:uid(),dur:+local.toFixed(2),name:c.name.replace(/(\.[^.]+)?$/,"_A$1")};
+  const b={...c,id:uid(),dur:+(c.dur-local).toFixed(2),name:c.name.replace(/(\.[^.]+)?$/,"_B$1")};
+  ED.clips.splice(i,1,a,b);ED.selectedId=b.id;renderTimeline();
+  toast("Split at "+fmtT(ED.playhead));
+}
+function duplicateSelected(){
+  const s=selectedLocal();if(!s){toast("Tap a clip to select it first");return;}
+  const copy={...s.c,id:uid(),name:s.c.name.replace(/(\.[^.]+)?$/,"_copy$1")};
+  ED.clips.splice(s.i+1,0,copy);ED.selectedId=copy.id;renderTimeline();toast("Clip duplicated");
+}
+function freezeSelected(){
+  const s=selectedLocal();if(!s){toast("Tap a clip to select it first");return;}
+  const still={id:uid(),name:"❄️ still @ "+fmtT(ED.playhead),kind:"image",dur:3.0,speed:1,reverse:false,lut:""};
+  ED.clips.splice(s.i+1,0,still);renderTimeline();toast("Freeze frame inserted (3s still)");
+}
+function reverseSelected(){
+  const c=selectedClip();if(!c){toast("Tap a clip to select it first");return;}
+  c.reverse=!c.reverse;renderTimeline();toast(c.reverse?"Reversed — plays backwards":"Reverse off");
+}
+function renderClipPanel(){
+  const p=$("#clipPanel");if(!p)return;
+  const c=selectedClip();
+  if(!c){p.innerHTML=`<div class="muted" style="font-size:11px;margin:2px 0 12px">Tap a clip block above to edit it — split & duplicate act at the playhead.</div>`;return;}
+  p.innerHTML=`<div class="job" style="border-left:3px solid var(--cyan);margin-bottom:14px">
+    <div class="top"><b style="flex:1">${c.kind==="image"?"🖼️":"🎬"} ${esc(c.name)}</b><span class="muted">${c.dur.toFixed(1)}s${c.reverse?" · ⏪":""}</span></div>
+    <div class="field" style="margin:10px 0 8px"><label>Speed <span class="rangeval" id="spdLbl">${c.speed}×</span></label><input type="range" min="0.25" max="4" step="0.05" value="${c.speed}" oninput="setClipSpeed('${c.id}',+this.value)"></div>
+    ${range("Volume",0,2,1,"×")}${range("Fade in",0,5,0.5,"s")}${range("Fade out",0,5,0.5,"s")}
+    <div class="field" style="margin-bottom:8px"><label>Look</label><select onchange="toast('Look applied: '+this.value)">${LOOKS.map(l=>`<option>${l}</option>`).join("")}</select></div>
+    <div style="display:flex;gap:8px">
+      <button class="btn small" style="flex:1" onclick="loadLut('${c.id}')">${c.lut?"Replace LUT (.cube)":"Load LUT (.cube)"}</button>
+      ${c.lut?`<button class="btn small" onclick="clearLut('${c.id}')">Remove LUT</button>`:""}
+    </div>
+    ${c.lut?`<div class="muted" style="font-size:10px;color:var(--ok);margin-top:7px">✓ ${esc(c.lut)}</div>`:""}
+  </div>`;
+}
+function setClipSpeed(id,v){const c=ED.clips.find(x=>x.id===id);if(c){c.speed=v;const l=$("#spdLbl");if(l)l.textContent=v.toFixed(2)+"×";}}
+const LUT_FILES=["teal_orange.cube","fuji_400h.cube","kodak_gold.cube"];
+let lutIdx=0;
+function loadLut(id){const c=ED.clips.find(x=>x.id===id);if(!c)return;c.lut=LUT_FILES[lutIdx++%LUT_FILES.length];renderTimeline();toast("LUT imported (simulated): "+c.lut);}
+function clearLut(id){const c=ED.clips.find(x=>x.id===id);if(!c)return;c.lut="";renderTimeline();toast("LUT removed");}
+
+/* ── audio tracks + voiceover at the playhead ── */
+function renderAudio(){
+  const box=$("#audioSection");if(!box)return;
+  const voice=ED.recording
+    ? `<div class="rec-card"><span style="color:var(--bad);font-weight:700;font-size:12px"><span class="rec-dot"></span>Recording <span id="recTime">0:00.0</span> at ${fmtT(ED.playhead)}</span><button class="btn small" onclick="stopVoiceover()">Stop</button></div><div class="muted" style="font-size:10px;margin-bottom:8px">Recording voiceover at the playhead. Press Stop to add it as a track.</div>`
+    : `<button class="btn small" style="width:100%;margin-bottom:10px;display:flex;align-items:center;justify-content:center;gap:8px;padding:11px" onclick="startVoiceover()">🎙 Record voiceover at playhead</button>`;
+  box.innerHTML=voice+ED.audio.map(a=>`<div class="timeline">
+    <div class="clip" style="margin-bottom:8px"><span class="grip">🎵</span><b>${esc(a.name)}</b><button class="del" onclick="removeAudioTrack('${a.id}')">✕</button></div>
+    <div class="duckrow"><span>Auto-duck under voice</span><div class="sw ${a.duck?"on":""}" onclick="this.classList.toggle('on')"></div></div>
+    <div class="duckrow"><span>Denoise (AI, per track)</span><div class="sw ${a.denoise?"on":""}" onclick="this.classList.toggle('on')"></div></div>
+    <div class="duckrow"><span>Loudness normalize (EBU R128)</span><div class="sw ${a.loudnorm?"on":""}" onclick="this.classList.toggle('on')"></div></div>
+  </div>`).join("");
+}
+function startVoiceover(){
+  ED.recording=true;ED.recT=0;renderAudio();
+  clearInterval(ED._recIv);
+  ED._recIv=setInterval(()=>{ED.recT+=0.1;const el=$("#recTime");if(el)el.textContent=fmtT(ED.recT);},100);
+}
+function stopVoiceover(){
+  clearInterval(ED._recIv);ED.recording=false;
+  const len=Math.max(0.5,ED.recT);
+  ED.audio.push({id:uid(),name:"Voiceover @ "+fmtT(ED.playhead)+" ("+len.toFixed(1)+"s)",duck:false,denoise:true,loudnorm:false});
+  renderAudio();toast("Voiceover added at the playhead");
+}
+function removeAudioTrack(id){ED.audio=ED.audio.filter(a=>a.id!==id);renderAudio();toast("Track removed");}
+
+/* ── overlays: stickers, animated titles, free transform, keyframes ── */
+function addOverlay(kind){
+  if(kind==="sticker"){
+    const el=sheet("Sticker pack",`<p class="muted" style="margin-bottom:12px">Bundled stickers ship with the app — tap to add as an overlay.</p>
+      <div class="sticker-grid">${STICKERS.map(([i,n])=>`<div class="sticker-cell" onclick="placeOverlay('sticker','${i}','${n}')">${i}<span>${n}</span></div>`).join("")}</div>
+      <div class="note">Drag it anywhere on the stage — the renderer maps your finger to normalized coordinates.</div>`);
+  }else{
+    const el=sheet("Animated title",`<p class="muted" style="margin-bottom:12px">Rendered through the ASS engine with per-letter animation — same styles as your captions.</p>
+      ${TITLE_STYLES.map(([n,a])=>`<div class="timeline" style="cursor:pointer;margin-bottom:8px" onclick="placeOverlay('title','🔤','${n}')"><div class="clip" style="margin:0"><span class="grip">🔤</span><b>${n}</b>${a?`<span class="tag">${a}</span>`:""}</div></div>`).join("")}`);
+  }
+}
+function placeOverlay(kind,icon,label){
+  document.querySelectorAll(".sheet").forEach(s=>{if(s.querySelector(".sticker-grid")||s.innerHTML.includes("Animated title"))s.remove();});
+  const ov={id:uid(),kind,icon,label:kind==="title"?label+" — “MAKE IT VIRAL”":label,
+    x:0.5,y:kind==="title"?0.82:0.72,scale:1,rot:0,opacity:1,kfs:[]};
+  ED.overlays.push(ov);renderOverlays();toast((kind==="title"?"Title":"Sticker")+" added — drag it on the stage");
+}
+function renderOverlays(){
+  const stage=$("#stage");const list=$("#overlayList");if(!stage||!list)return;
+  stage.querySelectorAll(".ghost").forEach(g=>g.remove());
+  ED.overlays.forEach(ov=>{
+    const g=document.createElement("div");
+    g.className="ghost"+(ov.kind==="title"?" title-ghost":"");
+    g.id="ghost_"+ov.id;
+    g.textContent=ov.kind==="title"?"MAKE IT VIRAL":ov.icon;
+    applyGhost(g,ov);
+    g.addEventListener("pointerdown",e=>{e.preventDefault();g.setPointerCapture(e.pointerId);
+      const move=ev=>{const r=stage.getBoundingClientRect();ov.x=Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width));ov.y=Math.min(1,Math.max(0,(ev.clientY-r.top)/r.height));applyGhost(g,ov);syncOverlayInputs(ov);};
+      g.onpointermove=move;g.onpointerup=()=>g.onpointermove=null;});
+    stage.appendChild(g);
+  });
+  const tot=totalDur();
+  list.innerHTML=ED.overlays.map(ov=>`<div class="timeline">
+    <div class="clip" style="margin-bottom:8px"><span class="grip">${ov.icon}</span><b>${esc(ov.label)}</b><button class="del" onclick="removeOverlay('${ov.id}')">✕</button></div>
+    ${oslider("ovx_"+ov.id,"X position",0,100,Math.round(ov.x*100),1,"%")}
+    ${oslider("ovy_"+ov.id,"Y position",0,100,Math.round(ov.y*100),1,"%")}
+    ${oslider("ovs_"+ov.id,"Scale",20,200,Math.round(ov.scale*100),1,"%")}
+    ${oslider("ovr_"+ov.id,"Rotate",-180,180,Math.round(ov.rot),1,"°")}
+    ${oslider("ovo_"+ov.id,"Opacity",10,100,Math.round(ov.opacity*100),1,"%")}
+    <div class="kf-toolbar">
+      <select id="kfprop_${ov.id}"><option>OPACITY</option><option>X</option><option>Y</option><option>SCALE</option></select>
+      <button class="btn small" onclick="addKeyframe('${ov.id}')">◆ Add keyframe at playhead</button>
+    </div>
+    <div class="kf-lane">${ov.kfs.map(k=>`<div class="kf-diamond" style="left:${(k.t/(tot||1)*100).toFixed(2)}%" title="${k.prop} @ ${fmtT(k.t)}"></div>`).join("")}</div>
+    ${ov.kfs.length?`<div class="kf-chips">${ov.kfs.map((k,i)=>`<span class="kf-chip">${k.prop} @ ${fmtT(k.t)} · <span class="ease" onclick="cycleEasing('${ov.id}',${i})">${k.easing}</span><button onclick="removeKeyframe('${ov.id}',${i})">✕</button></span>`).join("")}</div>`:`<div class="muted" style="font-size:10px;margin-top:2px">No keyframes yet — animate opacity, position or scale over time.</div>`}
+  </div>`).join("");
+}
+function applyGhost(g,ov){g.style.left=(ov.x*100)+"%";g.style.top=(ov.y*100)+"%";g.style.opacity=ov.opacity;g.style.fontSize=(ov.kind==="title"?15:26)*ov.scale+"px";if(ov.kind==="title")g.style.fontSize=Math.round(15*ov.scale)+"px";g.style.transform=`translate(-50%,-50%) rotate(${ov.rot}deg)`;}
+function oslider(id,label,min,max,val,step,unit){return `<div class="field" style="margin-bottom:8px"><label>${label}<span class="rangeval" id="lbl_${id}">${val}${unit}</span></label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${val}" oninput="overlayInput('${id}',+this.value)"></div>`;}
+function overlayInput(id,v){
+  const us=id.indexOf("_");const prop=id.slice(0,us);const ovId=id.slice(us+1);
+  const ov=ED.overlays.find(o=>o.id===ovId);if(!ov)return;
+  const lbl=$("#lbl_"+id);
+  if(prop==="ovx"){ov.x=v/100;lbl.textContent=v+"%";}
+  else if(prop==="ovy"){ov.y=v/100;lbl.textContent=v+"%";}
+  else if(prop==="ovs"){ov.scale=v/100;lbl.textContent=v+"%";}
+  else if(prop==="ovr"){ov.rot=v;lbl.textContent=v+"°";}
+  else if(prop==="ovo"){ov.opacity=v/100;lbl.textContent=v+"%";}
+  const g=$("#ghost_"+ovId);if(g)applyGhost(g,ov);
+}
+function syncOverlayInputs(ov){
+  const set=(p,v,u)=>{const el=$("#ov"+p+"_"+ov.id);if(el){el.value=v;const l=$("#lbl_ov"+p+"_"+ov.id);if(l)l.textContent=v+u;}};
+  set("x",Math.round(ov.x*100),"%");set("y",Math.round(ov.y*100),"%");
+}
+function removeOverlay(id){ED.overlays=ED.overlays.filter(o=>o.id!==id);renderOverlays();toast("Overlay removed");}
+function kfValue(ov,prop){return prop==="OPACITY"?ov.opacity:prop==="X"?ov.x:prop==="Y"?ov.y:ov.scale;}
+function addKeyframe(id){
+  const ov=ED.overlays.find(o=>o.id===id);if(!ov)return;
+  const selEl=$("#kfprop_"+id);const prop=selEl?selEl.value:"OPACITY";
+  ov.kfs.push({id:uid(),prop,t:+ED.playhead.toFixed(2),value:+kfValue(ov,prop).toFixed(3),easing:"LINEAR"});
+  ov.kfs.sort((a,b)=>a.t-b.t);renderOverlays();toast("Keyframe ("+prop+") at "+fmtT(ED.playhead));
+}
+function cycleEasing(id,i){const ov=ED.overlays.find(o=>o.id===id);if(!ov)return;const k=ov.kfs[i];k.easing=EASINGS[(EASINGS.indexOf(k.easing)+1)%EASINGS.length];renderOverlays();}
+function removeKeyframe(id,i){const ov=ED.overlays.find(o=>o.id===id);if(!ov)return;ov.kfs.splice(i,1);renderOverlays();}
+
+/* ── export: resolution / codec / size estimate ── */
+function updateEstimate(){
+  const el=$("#sizeEst");if(!el||!ED)return;
+  const tot=totalDur();
+  const base={auto:12,"720":5,"1080":12,"2160":45}[ED.exportRes]||12;
+  const codecF=ED.codec==="HEVC"?0.55:1;
+  const mb=base*codecF*ED.quality*tot/8;
+  el.textContent="≈ "+(mb<10?mb.toFixed(1):Math.round(mb))+" MB · "+(ED.exportRes==="auto"?"source res":ED.exportRes==="2160"?"4K UHD":ED.exportRes+"p")+" · "+ED.codec;
+}
+function runExport(btn){
+  const area=btn.closest("#runarea");
+  const title="Export · "+(ED.name||"My Project");
+  const stages=["Normalizing clips…","Mixing audio & ducking…","Compositing overlays…","Encoding "+(ED.codec)+"…","Finalizing…"];let p=0;
+  area.innerHTML=`<div class="result"><div class="stage-txt" id="st">${stages[0]}</div><div class="bar"><i id="pb" style="width:2%"></i></div><div class="muted" style="margin-top:7px" id="pc">2%</div></div>`;
+  const job={title,stage:"Rendering",p:2,done:false};jobs.unshift(job);
+  const iv=setInterval(()=>{p+=2.5+Math.random()*6;if(p>=100){p=100;clearInterval(iv);job.done=true;
+    area.innerHTML=`<div class="result"><b>Done ✓</b><div class="muted" style="margin:7px 0 10px">${esc(ED.name||"My Project")}.mp4 · ${ED.exportRes==="2160"?"4K UHD":ED.exportRes==="720"?"720p":"1080p"} · saved to gallery</div><div style="display:flex;gap:8px"><button class="btn small">Open</button><button class="btn small" onclick="toast('Bundle exported: ${esc((ED.name||"project").replace(/[^A-Za-z0-9_-]+/g,'_'))}.aivs')">📤 .aivs</button><button class="btn small">Share</button></div></div>`;
+    if(tab==="home")render();return;}
+    const si=Math.min(stages.length-1,Math.floor(p/(100/stages.length)));job.p=p;job.stage=stages[si];
+    const st=area.querySelector("#st"),pb=area.querySelector("#pb"),pc=area.querySelector("#pc");
+    if(st){st.textContent=stages[si];pb.style.width=p+"%";pc.textContent=Math.round(p)+"%";}
+  },200);
 }
 renderNav();render();
 </script>
