@@ -6,6 +6,8 @@ import com.aivideostudio.app.core.model.FitMode
 import com.aivideostudio.app.core.model.Keyframe
 import com.aivideostudio.app.core.model.KeyframeInterpolator
 import com.aivideostudio.app.core.model.KeyframeProperty
+import com.aivideostudio.app.core.model.KeyframeExpression
+import com.aivideostudio.app.core.model.SpeedCurve
 import com.aivideostudio.app.core.model.LookPresets
 import com.aivideostudio.app.core.model.MediaInfo
 import com.aivideostudio.app.core.model.MediaKind
@@ -19,7 +21,8 @@ import com.aivideostudio.app.core.model.TimelineTiming
  * Compiles a timeline [Project] into a sequential FFmpeg render plan:
  * normalize each clip → join (cuts or transitions) → mix audio tracks →
  * texts + picture overlays in a single re-encode (drawtext / ASS / overlay chained
- * in one filter_complex) → finalize.
+ * in one filter_complex) that writes the final artifact directly; a preceding
+ * stream-copy finalize only covers the no-texts/no-overlays path.
  */
 object EditorRenderer {
 
@@ -80,6 +83,41 @@ object EditorRenderer {
             }
             val hasAudio = !isImage && (info?.hasAudio ?: true)
             if (!hasAudio) args.addAll(listOf("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"))
+
+            // Speed-curve clips render as a concat of constant-speed pieces in one pass.
+            if (!isImage && clip.speedCurve.isNotEmpty()) {
+                val sourceDur = (clip.effectiveEnd - clip.trimStart).coerceAtLeast(0.0)
+                val segs = SpeedCurve.segments(clip.speedCurve, sourceDur)
+                val post = mutableListOf<String>()
+                post.add(FfmpegUtils.scaleFilter(w, h, fit))
+                val lookC = LookPresets.byId(clip.lookId)
+                if (clip.lookId != "none" && !LookPresets.needsSplit(clip.lookId) && lookC.videoFilters.isNotBlank()) post.add(lookC.videoFilters)
+                post.addAll(FfmpegUtils.colorGrade(clip.brightness, clip.contrast, clip.saturation, clip.temperature, clip.lutPath))
+                if (clip.fadeIn > 0) post.add("fade=t=in:st=0:d=${FfmpegUtils.sec(clip.fadeIn.toDouble())}")
+                if (clip.fadeOut > 0 && segDur > clip.fadeOut) post.add("fade=t=out:st=${FfmpegUtils.sec(segDur - clip.fadeOut)}:d=${FfmpegUtils.sec(clip.fadeOut.toDouble())}")
+                post.add("fps=$fps"); post.add("format=yuv420p"); post.add("setsar=1")
+                val fcParts = mutableListOf(SpeedCurve.videoFilter(segs, "0:v", "vcurve") + ";[vcurve]" + post.joinToString(",") + "[vout]")
+                if (hasAudio) {
+                    val aParts = segs.mapIndexed { k, s ->
+                        "[0:a]atrim=start=${FfmpegUtils.sec(s.startSec)}:end=${FfmpegUtils.sec(s.endSec)},asetpts=PTS-STARTPTS,${FfmpegUtils.atempoChain(s.speed.toFloat())}[ac$k]"
+                    }
+                    val aLabels = segs.indices.joinToString("") { "[ac$it]" }
+                    val aPostFilters = mutableListOf<String>()
+                    if (clip.volume != 1f) aPostFilters.add("volume=${FfmpegUtils.num(clip.volume)}")
+                    if (clip.fadeIn > 0) aPostFilters.add("afade=t=in:st=0:d=${FfmpegUtils.sec(clip.fadeIn.toDouble())}")
+                    if (clip.fadeOut > 0 && segDur > clip.fadeOut) aPostFilters.add("afade=t=out:st=${FfmpegUtils.sec(segDur - clip.fadeOut)}:d=${FfmpegUtils.sec(clip.fadeOut.toDouble())}")
+                    val aTail = if (aPostFilters.isNotEmpty()) "," + aPostFilters.joinToString(",") else ""
+                    fcParts.add(aParts.joinToString(";"))
+                    fcParts.add("${aLabels}concat=n=${segs.size}:v=0:a=1[acurve]$aTail[aout]")
+                }
+                args.addAll(listOf("-filter_complex", fcParts.joinToString(";"), "-map", "[vout]"))
+                if (hasAudio) args.addAll(listOf("-map", "[aout]")) else args.addAll(listOf("-map", "1:a", "-shortest"))
+                args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
+                args.addAll(FfmpegUtils.audioEncoder("mp4"))
+                args.addAll(listOf("-movflags", "+faststart", segPath))
+                steps.add(CommandStep("Rendering speed curve ${i + 1}", args, 0.1f))
+                return@forEachIndexed
+            }
 
             val vFilters = mutableListOf<String>()
             if (!isImage && clip.reverse) vFilters.add("reverse")
@@ -181,7 +219,7 @@ object EditorRenderer {
                     chain.add("asetpts=PTS-STARTPTS")
                 }
                 if (track.denoise) chain.add("afftdn=nr=12:nf=-30,highpass=f=80")
-                chain.add("volume=${FfmpegUtils.num(track.volume)}")
+                chain.add(KeyframeExpression.volumeFilter(track.volumeKeyframes) ?: "volume=${FfmpegUtils.num(track.volume)}")
                 if (track.fadeIn > 0) {
                     val fadeInDuration = if (effectiveDuration > 0.0) minOf(track.fadeIn.toDouble(), effectiveDuration) else track.fadeIn.toDouble()
                     chain.add("afade=t=in:st=0:d=${FfmpegUtils.sec(fadeInDuration)}")
@@ -218,7 +256,8 @@ object EditorRenderer {
         val hasTexts = project.texts.isNotEmpty()
         val hasOverlays = project.overlays.isNotEmpty()
         if (hasTexts || hasOverlays) {
-            val composedPath = "$workDir/composed.mp4"
+            // The fused pass writes the final artifact directly (faststart + stream-copied audio),
+            // so no extra copy pass is paid when this is the last step.
             val args = mutableListOf("-y", "-hide_banner", "-nostdin", "-i", current)
             project.overlays.forEach { ov ->
                 if (ov.kind == MediaKind.IMAGE) args.addAll(listOf("-loop", "1", "-i", ov.path))
@@ -227,29 +266,11 @@ object EditorRenderer {
             val fc = StringBuilder()
             var prev = "0:v"
 
-            // 4a ── Static titles via drawtext.
-            staticTexts.forEachIndexed { k, t ->
-                val style = TextStyles.byId(t.styleId)
-                val textFile = "$workDir/text_$k.txt"
-                val content = if (style.uppercase) t.text.uppercase() else t.text
-                steps.add(CommandStep("Preparing text ${k + 1}", listOf("__WRITE_FILE__", textFile, content), 0.005f))
-                val size = (h * 0.055 * style.sizeFactor * t.sizeFactor).toInt().coerceAtLeast(12)
-                val y = when (t.position) { "top" -> "h*0.08"; "center" -> "(h-text_h)/2"; else -> "h-text_h-h*0.10" }
-                val parts = mutableListOf<String>()
-                fontFileFor(style.fontAsset)?.let { parts.add("fontfile=$it") }
-                parts.add("textfile=$textFile")
-                parts.add("fontsize=$size")
-                parts.add("fontcolor=${FfmpegUtils.assColorToHex(style.primaryColor)}")
-                parts.add("borderw=${style.outline.toInt().coerceAtLeast(0)}")
-                parts.add("bordercolor=${FfmpegUtils.assColorToHex(style.outlineColor)}")
-                parts.add("x=(w-text_w)/2")
-                parts.add("y=$y")
-                parts.add("line_spacing=8")
-                if (style.borderStyle == 3) { parts.add("box=1"); parts.add("boxcolor=black@0.55"); parts.add("boxborderw=18") }
-                val end = if (t.endSec > 0) t.endSec else totalDur
-                parts.add("enable='between(t,${FfmpegUtils.sec(t.startSec)},${FfmpegUtils.sec(end)})'")
-                fc.append("[$prev]drawtext=").append(parts.joinToString(":")).append("[ts$k];")
-                prev = "ts$k"
+            // 4a ── Static titles via drawtext (reuses the shared filter helper).
+            if (staticTexts.isNotEmpty()) {
+                val textFilters = staticDrawtextFilters(staticTexts, h, totalDur, workDir, fontFileFor, steps)
+                fc.append("[$prev]").append(textFilters.joinToString(",")).append("[txt];")
+                prev = "txt"
             }
 
             // 4b ── Animated titles via the ASS engine (one ass filter per title, same graph).
@@ -302,9 +323,9 @@ object EditorRenderer {
             args.addAll(listOf("-filter_complex", fc.toString().trimEnd(';'), "-map", "[$prev]", "-map", "0:a?", "-c:a", "copy"))
             args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
             if (hasOverlays) args.add("-shortest")
-            args.addAll(listOf("-movflags", "+faststart", composedPath))
+            args.addAll(listOf("-movflags", "+faststart", outputPath))
             steps.add(CommandStep("Rendering texts & overlays", args, 0.24f))
-            current = composedPath
+            current = outputPath
         }
 
 
@@ -312,6 +333,41 @@ object EditorRenderer {
             steps.add(CommandStep("Finalizing", listOf("-y", "-hide_banner", "-nostdin", "-i", current, "-c", "copy", "-movflags", "+faststart", outputPath), 0.02f))
         }
         return CommandPlan(steps, outputPath)
+    }
+
+    /** Builds the static-title drawtext filters and emits their text-file write steps. */
+    private fun staticDrawtextFilters(
+        staticTexts: List<com.aivideostudio.app.core.model.TimelineText>,
+        h: Int,
+        totalDur: Double,
+        workDir: String,
+        fontFileFor: (String?) -> String?,
+        steps: MutableList<CommandStep>,
+    ): List<String> {
+        val filters = mutableListOf<String>()
+        staticTexts.forEachIndexed { k, t ->
+            val style = TextStyles.byId(t.styleId)
+            val textFile = "$workDir/text_$k.txt"
+            val content = if (style.uppercase) t.text.uppercase() else t.text
+            steps.add(CommandStep("Preparing text ${k + 1}", listOf("__WRITE_FILE__", textFile, content), 0.005f))
+            val size = (h * 0.055 * style.sizeFactor * t.sizeFactor).toInt().coerceAtLeast(12)
+            val y = when (t.position) { "top" -> "h*0.08"; "center" -> "(h-text_h)/2"; else -> "h-text_h-h*0.10" }
+            val parts = mutableListOf<String>()
+            fontFileFor(style.fontAsset)?.let { parts.add("fontfile=$it") }
+            parts.add("textfile=$textFile")
+            parts.add("fontsize=$size")
+            parts.add("fontcolor=${FfmpegUtils.assColorToHex(style.primaryColor)}")
+            parts.add("borderw=${style.outline.toInt().coerceAtLeast(0)}")
+            parts.add("bordercolor=${FfmpegUtils.assColorToHex(style.outlineColor)}")
+            parts.add("x=(w-text_w)/2")
+            parts.add("y=$y")
+            parts.add("line_spacing=8")
+            if (style.borderStyle == 3) { parts.add("box=1"); parts.add("boxcolor=black@0.55"); parts.add("boxborderw=18") }
+            val end = if (t.endSec > 0) t.endSec else totalDur
+            parts.add("enable='between(t,${FfmpegUtils.sec(t.startSec)},${FfmpegUtils.sec(end)})'")
+            filters.add("drawtext=" + parts.joinToString(":"))
+        }
+        return filters
     }
 
     /**

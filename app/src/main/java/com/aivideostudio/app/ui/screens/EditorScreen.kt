@@ -91,6 +91,8 @@ import com.aivideostudio.app.core.model.EditorLayout
 import com.aivideostudio.app.core.model.Voiceover
 import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.Sticker
+import com.aivideostudio.app.core.model.SpeedPoint
+import com.aivideostudio.app.core.model.UndoStack
 import com.aivideostudio.app.core.model.StickerCatalog
 import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.Project
@@ -143,8 +145,7 @@ class EditorViewModel : ViewModel() {
         private set
     var canRedo by mutableStateOf(false)
         private set
-    private val undoHistory = mutableListOf<Project>()
-    private val redoHistory = mutableListOf<Project>()
+    private val undoStack = UndoStack<Project>(40)
     private var editGestureBefore: Project? = null
     private var loaded = false
 
@@ -176,9 +177,9 @@ class EditorViewModel : ViewModel() {
     }
 
     private fun rememberUndo(snapshot: Project) {
-        undoHistory.add(snapshot)
-        if (undoHistory.size > 40) undoHistory.removeAt(0)
-        canUndo = undoHistory.isNotEmpty()
+        undoStack.push(snapshot)
+        canUndo = undoStack.canUndo
+        canRedo = undoStack.canRedo
     }
 
     fun beginEditGesture() {
@@ -190,8 +191,6 @@ class EditorViewModel : ViewModel() {
         editGestureBefore = null
         if (project.value == before) return
         rememberUndo(before)
-        redoHistory.clear()
-        canRedo = false
     }
 
     private fun mutate(transform: (Project) -> Project) {
@@ -199,29 +198,25 @@ class EditorViewModel : ViewModel() {
         val after = transform(before)
         if (after == before) return
         if (editGestureBefore == null) rememberUndo(before)
-        redoHistory.clear()
-        canRedo = false
         project.value = after
         persist(after)
     }
 
     fun undo() {
         endEditGesture()
-        val previous = undoHistory.removeLastOrNull() ?: return
-        redoHistory.add(project.value)
+        val previous = undoStack.undo(project.value) ?: return
         project.value = previous
-        canUndo = undoHistory.isNotEmpty()
-        canRedo = true
+        canUndo = undoStack.canUndo
+        canRedo = undoStack.canRedo
         persist(previous)
     }
 
     fun redo() {
         endEditGesture()
-        val next = redoHistory.removeLastOrNull() ?: return
-        undoHistory.add(project.value)
+        val next = undoStack.redo(project.value) ?: return
         project.value = next
-        canUndo = true
-        canRedo = redoHistory.isNotEmpty()
+        canUndo = undoStack.canUndo
+        canRedo = undoStack.canRedo
         persist(next)
     }
 
@@ -278,6 +273,18 @@ class EditorViewModel : ViewModel() {
 
     fun updateClip(id: String, transform: (TimelineClip) -> TimelineClip) =
         mutate { p -> p.copy(clips = p.clips.map { if (it.id == id) transform(it) else it }) }
+
+    /** Add (or replace at the same time) a speed-curve control point on a clip. */
+    fun addSpeedPoint(id: String, timeSec: Double, speed: Float) =
+        updateClip(id) { c ->
+            val kept = c.speedCurve.filterNot { kotlin.math.abs(it.timeSec - timeSec) < 0.001 }
+            c.copy(speedCurve = (kept + SpeedPoint(timeSec, speed)).sortedBy { it.timeSec })
+        }
+
+    fun removeSpeedPoint(id: String, index: Int) =
+        updateClip(id) { c -> c.copy(speedCurve = c.speedCurve.toMutableList().also { if (index in it.indices) it.removeAt(index) }) }
+
+    fun clearSpeedCurve(id: String) = updateClip(id) { it.copy(speedCurve = emptyList()) }
 
     /** Import a .cube LUT file and apply it to a clip. */
     fun setClipLut(id: String, uri: Uri) {
@@ -419,6 +426,16 @@ class EditorViewModel : ViewModel() {
         mutate { p -> p.copy(audioTracks = p.audioTracks.map { if (it.id == id) transform(it) else it }) }
 
     fun removeAudio(id: String) = mutate { p -> p.copy(audioTracks = p.audioTracks.filterNot { it.id == id }) }
+
+    /** Add (or replace at the same time) a volume-automation keyframe on an audio track. */
+    fun addVolumeKeyframe(id: String, timeSec: Double, value: Double, easing: Easing = Easing.LINEAR) =
+        updateAudio(id) { it.copy(volumeKeyframes = KeyframeTrack.upsert(it.volumeKeyframes, KeyframeProperty.VOLUME, timeSec, value, easing)) }
+
+    fun removeVolumeKeyframe(id: String, index: Int) =
+        updateAudio(id) { it.copy(volumeKeyframes = KeyframeTrack.removeAt(it.volumeKeyframes, index)) }
+
+    fun clearVolumeKeyframes(id: String) =
+        updateAudio(id) { it.copy(volumeKeyframes = emptyList()) }
 
     fun addText(text: String, styleId: String, position: String, start: Double, end: Double) =
         mutate { it.copy(texts = it.texts + TimelineText(UUID.randomUUID().toString(), text, styleId, start, end, position)) }
@@ -922,6 +939,36 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                     Text("Out ${"%.1f".format(clip.effectiveEnd)}s", color = Cyan, style = MaterialTheme.typography.labelMedium)
                                 }
                                 LabeledSlider("Speed", clip.speed, 0.25f, 4f, "x", vm) { v -> vm.updateClip(clip.id) { it.copy(speed = v) } }
+
+                                // Speed curve (variable-speed ramp)
+                                Text("Speed curve", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val clipStartSec = TimelineTiming.clipStart(project.clips, selectedIndex)
+                                            val local = (timelinePosition.toDouble() - clipStartSec).coerceAtLeast(0.0)
+                                            val span = (clip.effectiveEnd - clip.trimStart).coerceAtLeast(0.0)
+                                            val offset = (local * clip.speed).coerceIn(0.0, span)
+                                            vm.addSpeedPoint(clip.id, offset, clip.speed)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text("Add point at playhead") }
+                                    if (clip.speedCurve.isNotEmpty()) {
+                                        TextButton(onClick = { vm.clearSpeedCurve(clip.id) }) { Text("Clear", color = Danger) }
+                                    }
+                                }
+                                clip.speedCurve.forEachIndexed { ptIndex, pt ->
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${"%.1f".format(pt.timeSec)}s · ${"%.2f".format(pt.speed)}x", Modifier.weight(1f), color = Cyan, style = MaterialTheme.typography.labelSmall)
+                                        IconButton(onClick = { vm.removeSpeedPoint(clip.id, ptIndex) }) {
+                                            Icon(Icons.Outlined.Delete, contentDescription = "Remove speed point", tint = Danger, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                                if (clip.speedCurve.isNotEmpty()) {
+                                    Text("The curve overrides the constant speed. Export renders the ramp; preview uses the average rate.", color = TextMid, style = MaterialTheme.typography.labelSmall)
+                                }
+
                                 LabeledSlider("Volume", clip.volume, 0f, 2f, "x", vm) { v -> vm.updateClip(clip.id) { it.copy(volume = v) } }
                                 ParamField(
                                     ToolParam.Toggle("reverse", "Reverse clip", false),
@@ -1048,6 +1095,29 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         }
                         LabeledSlider("Start at", track.startSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s", vm) { v -> vm.updateAudio(track.id) { it.copy(startSec = v.toDouble()) } }
                         LabeledSlider("Volume", track.volume, 0f, 2f, "x", vm) { v -> vm.updateAudio(track.id) { it.copy(volume = v) } }
+
+                        // Volume automation keyframes
+                        Text("Volume automation", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = {
+                                    val local = (timelinePosition.toDouble() - track.startSec).coerceAtLeast(0.0)
+                                    vm.addVolumeKeyframe(track.id, local, track.volume.toDouble())
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Add keyframe at playhead") }
+                            if (track.volumeKeyframes.isNotEmpty()) {
+                                TextButton(onClick = { vm.clearVolumeKeyframes(track.id) }) { Text("Clear", color = Danger) }
+                            }
+                        }
+                        track.volumeKeyframes.forEachIndexed { kfIndex, kf ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${"%.1f".format(kf.timeSec)}s · ${"%.2f".format(kf.value)}x", Modifier.weight(1f), color = Cyan, style = MaterialTheme.typography.labelSmall)
+                                IconButton(onClick = { vm.removeVolumeKeyframe(track.id, kfIndex) }) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = "Remove keyframe", tint = Danger, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
                         LabeledSlider("Fade in", track.fadeIn, 0f, 8f, "s", vm) { v -> vm.updateAudio(track.id) { it.copy(fadeIn = v) } }
                         LabeledSlider("Fade out", track.fadeOut, 0f, 8f, "s", vm) { v -> vm.updateAudio(track.id) { it.copy(fadeOut = v) } }
                         ParamField(
@@ -1253,6 +1323,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                     KeyframeProperty.X -> (if (ov.hasFreePosition) ov.x else 0.5f).toDouble()
                                     KeyframeProperty.Y -> (if (ov.hasFreePosition) ov.y else 0.5f).toDouble()
                                     KeyframeProperty.SCALE -> ov.scale.toDouble()
+                                    KeyframeProperty.VOLUME -> ov.opacity.toDouble()
                                 }
                                 vm.addOverlayKeyframe(ov.id, kfProp, local, value)
                             },

@@ -1,12 +1,12 @@
 # Roadmap — toward CapCut-class editing & creation
 
-**Status refresh:** `main @ 55f8c63` (PRs #1–#49 merged). The earlier audit (which cited `main @ 2f98c5b` / PRs #1–#26) has been fully executed or superseded; this file now tracks what is actually left. Items marked **verify on device** still need a physical phone before they can be called done — CI proves compilation, unit tests, lint (advisory) and an R8 release build, not runtime behavior.
+**Status refresh:** `main @ 37cbffd` (PRs #1–#53 merged). The earlier audit (which cited `main @ 2f98c5b` / PRs #1–#26) has been fully executed or superseded; this file now tracks what is actually left. Items marked **verify on device** still need a physical phone before they can be called done — CI proves compilation, unit tests, lint (advisory) and an R8 release build, not runtime behavior.
 
 > **If we do only three things next:** (1) a device-verification pass on the current build, (2) P1.2 Stage B real-time compositor, (3) P2.5 proxy transcoding for 4K sources. Everything else is ordered to support them.
 
 ---
 
-## 1. Done (audit → PRs #27–#49)
+## 1. Done (audit → PRs #27–#53)
 
 | Item | PR |
 |---|---|
@@ -33,39 +33,40 @@
 | P1.6 volume automation keyframes for audio tracks | #48 |
 | Interactive web design-preview mirroring the app | #49 |
 | P1.1 remainder — ripple delete (downstream audio/text/overlay re-alignment) | #52 |
-| P3.1 single-pass render graph — static titles (drawtext) + animated titles (ASS) + picture overlays chained in ONE filter_complex/encode after the join | this PR |
-| 21 JVM test classes (split/timing, migrations, bundles, keyframes, templates, …) | #28–#49 |
+| P1.5 variable-speed curves (`SpeedPoint` ramps, `setpts`/`atempo` chains, curves UI) | #50 |
+| P3.1 fold static titles into the overlay pass (no separate burn encode) | #51 |
+| P3.3 test pyramid — undo/redo extraction + golden render-plan snapshot test | #53 |
+| P3.1 single-pass render graph — static titles (drawtext) + animated titles (ASS) + picture overlays chained in ONE filter_complex/encode after the join; supersedes the #51 fold | this PR |
+| 26 JVM test classes (split/timing, migrations, bundles, keyframes, templates, single-pass, golden render-plan, speed curves, undo/redo, …) | #28–#53 |
 
 ## 2. Left — in priority order
 
 ### P3.x / verification — do first
 1. **Device-verification pass** (arm64, Android 8/12/15; a 4K source; a 10-clip timeline with music + titles + overlays; low-storage export; background/kill during export). **Nothing runtime has been executed on a phone yet.** File issues as PRs.
 2. **P1.2 Stage B** — replace the Stage A playlist preview with a true GL/GPU compositor (or Media3 `Effect` chain) rendering the timeline graph live while scrubbing, sharing `TimelineTiming` with the export path. Enforce preview↔export parity with a golden-project render test (frame-hash/SSIM). **Effort: XL.**
-3. **Multi-pass remainder audit** — normalize (mandatory, per-clip) and the xfade-transition join are the only planned re-encode gaps left; reverse already runs per-clip in normalize. Wall-clock win from the merged pass should be measured on a 4K phone before further fusion.
+3. **Multi-pass remainder audit** — the unified texts/overlays pass merged in this PR; normalize (mandatory, per-clip) and the xfade-transition join remain, by design. Wall-clock win from the fusion should be measured on a 4K phone before further fusion.
 
 ### Features
 4. **P2.5 remainder — 540p proxy transcode on import** (thumbnails are cached; 4K sources still decode full-res for edit/preview). Edit against proxies, export against originals. **Effort: M–L.**
-5. **P1.5 remainder — speed ramps / curves** (`speedCurve: List<SpeedPoint>`; `setpts`/`atempo` chains; curves UI). Constant speed + reverse + freeze already shipped. **Effort: L.**
-6. **P3.2 remainder — per-project storage + media GC** (`projects.json` is still rewritten in full; imported media lives forever). Reference-count workspace media; delete unreferenced imports with the project. **Effort: M.**
-7. **P3.6 remainder — optional cloud sync** (projects are local-only; `.aivs` bundle is the manual path). Opt-in sync of timeline projects via Supabase. **Effort: L.**
+5. **P3.2 remainder — per-project storage + media GC** (`projects.json` is still rewritten in full; imported media lives forever). Reference-count workspace media; delete unreferenced imports with the project. **Effort: M.**
+6. **P3.6 remainder — optional cloud sync** (projects are local-only; `.aivs` bundle is the manual path). Opt-in sync of timeline projects via Supabase. **Effort: L.**
 
 ### Trust & quality
-8. **P3.3 Test pyramid, continued** — no `androidTest`/instrumented sources; no golden-frame render tests; `JobManager`/`EditorViewModel` coverage is thin. Add render-parity golden tests, queue cancel/isolation tests, and a store round-trip/migration suite expansion. **Effort: M (ongoing).**
-9. **P3.1-companion: export ETA accuracy** — the size/time estimate uses bitrate math against CRF encoding; thread the real encoder settings through, as started in P1.7.
+7. **P3.3 Test pyramid, continued** — a golden render-plan snapshot now exists (#53), but there is still no `androidTest`/instrumented source and no golden-**frame** render test; `JobManager`/`EditorViewModel` coverage is thin. Add render-parity golden-frame tests, queue cancel/isolation tests, and a store round-trip/migration suite expansion. **Effort: M (ongoing).**
+8. **P3.1-companion: export ETA accuracy** — the size/time estimate uses bitrate math against CRF encoding; thread the real encoder settings through, as started in P1.7.
 
 ### Docs & release hygiene
-10. **Keep this file and the README current** — every merged feature PR should move its line from §2 to §1.
-11. **Tagged snapshot releases** for testers (the `latest-debug` rolling release is overwritten by any `main`/`arena/**` push — fine for CI, bad for pinned test builds).
-12. **Distribution** — Play Store listing, release signing (R8 compile is already checked), store assets, privacy policy, content rating. Only notes exist in `docs/SETUP.md` today.
-13. **Online AI end-to-end pass** — Edge Functions are deployed; the providers need keys (`SUNO_API_KEY`, `LUMA_API_KEY` or `REPLICATE_API_TOKEN`, `GROQ_API_KEY`, …) as Edge Function secrets plus a real on-device generation to be considered working. Not yet exercised end-to-end.
+9. **Keep this file and the README current** — every merged feature PR should move its line from §2 to §1.
+10. **Tagged snapshot releases** for testers (the `latest-debug` rolling release is overwritten by any `main`/`arena/**` push — fine for CI, bad for pinned test builds).
+11. **Distribution** — Play Store listing, release signing (R8 compile is already checked), store assets, privacy policy, content rating. Only notes exist in `docs/SETUP.md` today.
+12. **Online AI end-to-end pass** — Edge Functions are deployed; the providers need keys (`SUNO_API_KEY`, `LUMA_API_KEY` or `REPLICATE_API_TOKEN`, `GROQ_API_KEY`, …) as Edge Function secrets plus a real on-device generation to be considered working. Not yet exercised end-to-end.
 
 ## 3. Suggested PR sequence (next up)
 
 1. Device-verification fixes (whatever the phone reveals)
 2. P2.5 proxies
-4. Speed curves (P1.5 remainder)
-5. P3.2 GC · P3.6 sync (as capacity allows)
-6. P3.3 golden-frame parity tests gating P1.2 Stage B
+3. P3.2 GC · P3.6 sync (as capacity allows)
+4. P3.3 golden-frame parity tests gating P1.2 Stage B
 
 ## 4. Explicit non-goals (unchanged)
 

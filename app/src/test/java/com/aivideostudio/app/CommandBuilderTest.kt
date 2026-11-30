@@ -371,4 +371,22 @@ Final cue
         assertTrue(com.aivideostudio.app.core.model.AiCatalog.ALL.size == 14)
         assertTrue(PlatformPreset.ALL.any { it.isUhd })
     }
+
+    @Test fun editorRendererUnifiesTextsAndOverlaysIntoOnePass() {
+        val project = Project(
+            id = "fold", name = "Fold",
+            clips = listOf(TimelineClip("c1", "/a.mp4", MediaKind.VIDEO, 10.0)),
+            texts = listOf(TimelineText("x1", "Hi", "minimal", 0.0, 0.0, "bottom")),
+            overlays = listOf(com.aivideostudio.app.core.model.TimelineOverlay("o1", "/logo.png", MediaKind.IMAGE)),
+            platformId = "tiktok",
+        )
+        val infos = mapOf("/a.mp4" to videoInfo.copy(path = "/a.mp4"))
+        val plan = EditorRenderer.build(project, infos, "/tmp/work", "/out.mp4", "/fonts", { it?.let { f -> "/fonts/$f" } }, true)
+        // P3.1: one fused pass carries titles and overlays; no separate burns.
+        assertTrue(plan.steps.none { it.label == "Burning text overlays" })
+        val overlayStep = plan.steps.first { it.label == "Rendering texts & overlays" }
+        val fc = overlayStep.args[overlayStep.args.indexOf("-filter_complex") + 1]
+        assertTrue(fc.contains("drawtext="))
+        assertTrue(fc.contains("[txt]"))
+    }
 }

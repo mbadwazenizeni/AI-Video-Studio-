@@ -55,8 +55,9 @@ class SinglePassTest {
         assertFalse(plan.steps.any { it.label == "Burning text overlays" })
         assertFalse(plan.steps.any { it.label == "Compositing overlays" })
         assertFalse(plan.steps.any { it.label.startsWith("Burning animated text") })
-        // finalize is a stream copy mapping the composed video onto the output path
-        assertTrue(plan.steps.any { it.label == "Finalizing" })
+        // the fused pass writes the final artifact directly; no extra copy pass
+        assertEquals(listOf("Rendering texts & overlays"), plan.steps.map { it.label }.filter { it == "Rendering texts & overlays" })
+        assertFalse(plan.steps.any { it.label == "Finalizing" })
         assertEquals("/out.mp4", plan.outputPath)
     }
 

@@ -53,6 +53,8 @@ data class TimelineClip(
     val temperature: Float = 0f,
     /** Optional .cube LUT file path applied after the grade; empty = none. */
     val lutPath: String = "",
+    /** Optional variable-speed curve (overrides [speed] when non-empty). */
+    val speedCurve: List<SpeedPoint> = emptyList(),
 ) {
     val isFrozen: Boolean get() = freezeAtSec >= 0.0
     /** True when any manual color adjustment differs from neutral. */
@@ -60,6 +62,7 @@ data class TimelineClip(
     val effectiveEnd: Double get() = if (trimEnd > 0) trimEnd else durationSec
     val effectiveDuration: Double get() =
         if (isFrozen) durationSec.coerceAtLeast(0.0)
+        else if (speedCurve.isNotEmpty()) SpeedCurve.effectiveDuration(speedCurve, (effectiveEnd - trimStart).coerceAtLeast(0.0), speed)
         else ((effectiveEnd - trimStart) / speed).coerceAtLeast(0.0)
 }
 
@@ -81,6 +84,8 @@ data class TimelineAudio(
     val denoise: Boolean = false,
     /** Loudness-normalize the track to broadcast level (-14 LUFS). */
     val loudnorm: Boolean = false,
+    /** Volume automation keyframes (times relative to startSec; values are absolute gain). */
+    val volumeKeyframes: List<Keyframe> = emptyList(),
 ) {
     val effectiveEnd: Double get() = if (trimEnd > 0) trimEnd else durationSec
     val effectiveDuration: Double get() = (effectiveEnd - trimStart).coerceAtLeast(0.0)
