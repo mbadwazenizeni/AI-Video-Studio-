@@ -28,6 +28,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import com.aivideostudio.app.core.model.AccessibilityLabels
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -114,7 +117,8 @@ fun TimelineTracks(
             }
             Box(
                 Modifier.offset(x = (68f + playheadSec.toFloat().coerceIn(0f, duration.toFloat()) * pixelsPerSecond).dp)
-                    .width(2.dp).height(20.dp).background(Cyan).zIndex(2f),
+                    .width(2.dp).height(20.dp).background(Cyan).zIndex(2f)
+                    .semantics { contentDescription = AccessibilityLabels.playheadDescription(playheadSec, duration) },
             )
         }
 
@@ -131,6 +135,11 @@ fun TimelineTracks(
                             .padding(end = 3.dp).clip(RoundedCornerShape(7.dp))
                             .background(if (index == selectedClipIndex) Violet.copy(alpha = 0.92f) else Violet.copy(alpha = 0.48f))
                             .clickable { onSelectClip(index) }
+                            .semantics {
+                                contentDescription = AccessibilityLabels.clipDescription(
+                                    index, project.clips.size, clip.kind, clip.effectiveDuration, clipStart,
+                                )
+                            }
                             .pointerInput(clip.id, index) {
                                 detectDragGestures(
                                     onDragStart = { onSelectClip(index) },
@@ -177,6 +186,7 @@ fun TimelineTracks(
                         widthSec = visibleDuration,
                         pixelsPerSecond = pixelsPerSecond,
                         label = track.name.ifBlank { track.path.substringAfterLast('/') },
+                        description = AccessibilityLabels.audioDescription(index, project.audioTracks.size, track.name.ifBlank { track.path.substringAfterLast('/') }, track.effectiveDuration, start),
                         onMove = { newStart -> onMoveAudio(track.id, snapStart(newStart)) },
                         maxStartSec = (duration - visibleDuration).coerceAtLeast(0.0),
                     )
@@ -199,6 +209,7 @@ fun TimelineTracks(
                         pixelsPerSecond = pixelsPerSecond,
                         color = Pink.copy(alpha = 0.75f),
                         label = text.text,
+                        description = AccessibilityLabels.textDescription(index, project.texts.size, text.text, start, text.endSec),
                         maxStartSec = (duration - blockDuration).coerceAtLeast(0.0),
                         onMove = { newStart -> val s = snapStart(newStart); onMoveText(text.id, s, s + blockDuration) },
                     )
@@ -221,6 +232,7 @@ fun TimelineTracks(
                         pixelsPerSecond = pixelsPerSecond,
                         color = InkElevated,
                         label = overlay.path.substringAfterLast('/'),
+                        description = AccessibilityLabels.overlayDescription(index, project.overlays.size, overlay.path.substringAfterLast('/'), start),
                         maxStartSec = (duration - blockDuration).coerceAtLeast(0.0),
                         onMove = { newStart -> val s = snapStart(newStart); onMoveOverlay(overlay.id, s, s + blockDuration) },
                     )
@@ -265,6 +277,7 @@ private fun WaveformBlock(
     widthSec: Double,
     pixelsPerSecond: Float,
     label: String,
+    description: String,
     maxStartSec: Double,
     onMove: (Double) -> Unit,
 ) {
@@ -283,6 +296,7 @@ private fun WaveformBlock(
             .offset { IntOffset(dragOffsetPx.roundToInt(), 0) }
             .width(width).fillMaxHeight().padding(4.dp)
             .clip(RoundedCornerShape(7.dp)).background(Cyan.copy(alpha = 0.28f))
+            .semantics { contentDescription = description }
             .pointerInput(audioPath, startSec, maxStartSec) {
                 detectDragGestures(
                     onDragEnd = {
@@ -322,6 +336,7 @@ private fun PositionedBlock(
     pixelsPerSecond: Float,
     color: Color,
     label: String,
+    description: String,
     maxStartSec: Double,
     onMove: (Double) -> Unit,
 ) {
@@ -338,6 +353,7 @@ private fun PositionedBlock(
             .offset { IntOffset(dragOffsetPx.roundToInt(), 0) }
             .width(width).fillMaxHeight().padding(4.dp)
             .clip(RoundedCornerShape(7.dp)).background(color)
+            .semantics { contentDescription = description }
             .pointerInput(id, startSec, maxStartSec) {
                 detectDragGestures(
                     onDragEnd = {
