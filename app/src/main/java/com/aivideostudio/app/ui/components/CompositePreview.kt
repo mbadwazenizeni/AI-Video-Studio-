@@ -97,7 +97,7 @@ fun CompositePreview(
     val totalDuration = remember(clips) { TimelineTiming.duration(clips) }
     val clipsSignature = remember(clips) {
         clips.filter { it.kind == MediaKind.VIDEO && !it.isFrozen }
-            .joinToString("|") { "${it.path}:${it.trimStart}:${it.effectiveEnd}:${it.speed}:${it.speedCurve.joinToString(",") { p -> "${p.timeSec}@${p.speed}" }}" }
+            .joinToString("|") { "${it.path}:${it.trimStart}:${it.effectiveEnd}:${it.speed}:${it.speedCurve.joinToString(",") { p -> "${p.timeSec}@${p.speed}" }}:${it.proxyPath}" }
     }
     val audioSignature = remember(project.audioTracks) {
         project.audioTracks.joinToString("|") { "${it.id}:${it.path}:${it.startSec}:${it.trimStart}:${it.effectiveDuration}" }
@@ -110,7 +110,7 @@ fun CompositePreview(
             val startMs = (clip.trimStart * 1_000).toLong().coerceAtLeast(0)
             val endMs = (clip.effectiveEnd * 1_000).toLong().coerceAtLeast(startMs + 1)
             MediaItem.Builder()
-                .setUri(File(clip.path).absolutePath)
+                .setUri(File(clip.proxyPath.ifEmpty { clip.path }).absolutePath)
                 .setClippingConfiguration(
                     MediaItem.ClippingConfiguration.Builder()
                         .setStartPositionMs(startMs)
