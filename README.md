@@ -71,6 +71,13 @@ Every item from the spec, plus the ones that were missing:
 # 3. In the app: Settings → Create account (Supabase Auth) → use AI Studio.
 ```
 
+**Prebuilt APKs (no Android Studio needed):** every push to `main`/`arena/**` publishes a rolling
+[`latest-debug`](../../releases/tag/latest-debug) release — download `AI-Video-Studio.apk` on an
+Android 8.0+ (arm64) phone and allow installs from your browser. For a **pinned** tester build that
+later pushes won't overwrite, push a version tag (`git tag v1.0.0 && git push origin v1.0.0`); CI
+publishes a release named after the tag. Both are debug-signed; see [docs/ROADMAP.md](docs/ROADMAP.md)
+for what is and isn't device-verified.
+
 **Backend already deployed** to Supabase project `lxhkkseiqfajcildpgmu`:
 - Migration `ai_video_studio_init` (tables, RLS, buckets, 10 seeded viral templates)
 - Edge Functions `ai-jobs` and `templates` (ACTIVE, JWT-verified) + `suno-callback` (public no-op sink for Suno)
