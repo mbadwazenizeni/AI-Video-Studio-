@@ -411,6 +411,16 @@ class EditorViewModel : ViewModel() {
 
     fun removeAudio(id: String) = mutate { p -> p.copy(audioTracks = p.audioTracks.filterNot { it.id == id }) }
 
+    /** Add (or replace at the same time) a volume-automation keyframe on an audio track. */
+    fun addVolumeKeyframe(id: String, timeSec: Double, value: Double, easing: Easing = Easing.LINEAR) =
+        updateAudio(id) { it.copy(volumeKeyframes = KeyframeTrack.upsert(it.volumeKeyframes, KeyframeProperty.VOLUME, timeSec, value, easing)) }
+
+    fun removeVolumeKeyframe(id: String, index: Int) =
+        updateAudio(id) { it.copy(volumeKeyframes = KeyframeTrack.removeAt(it.volumeKeyframes, index)) }
+
+    fun clearVolumeKeyframes(id: String) =
+        updateAudio(id) { it.copy(volumeKeyframes = emptyList()) }
+
     fun addText(text: String, styleId: String, position: String, start: Double, end: Double) =
         mutate { it.copy(texts = it.texts + TimelineText(UUID.randomUUID().toString(), text, styleId, start, end, position)) }
 
@@ -1027,6 +1037,29 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                         }
                         LabeledSlider("Start at", track.startSec.toFloat(), 0f, totalDuration.toFloat().coerceAtLeast(1f), "s", vm) { v -> vm.updateAudio(track.id) { it.copy(startSec = v.toDouble()) } }
                         LabeledSlider("Volume", track.volume, 0f, 2f, "x", vm) { v -> vm.updateAudio(track.id) { it.copy(volume = v) } }
+
+                        // Volume automation keyframes
+                        Text("Volume automation", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = {
+                                    val local = (timelinePosition.toDouble() - track.startSec).coerceAtLeast(0.0)
+                                    vm.addVolumeKeyframe(track.id, local, track.volume.toDouble())
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text("Add keyframe at playhead") }
+                            if (track.volumeKeyframes.isNotEmpty()) {
+                                TextButton(onClick = { vm.clearVolumeKeyframes(track.id) }) { Text("Clear", color = Danger) }
+                            }
+                        }
+                        track.volumeKeyframes.forEachIndexed { kfIndex, kf ->
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("${"%.1f".format(kf.timeSec)}s · ${"%.2f".format(kf.value)}x", Modifier.weight(1f), color = Cyan, style = MaterialTheme.typography.labelSmall)
+                                IconButton(onClick = { vm.removeVolumeKeyframe(track.id, kfIndex) }) {
+                                    Icon(Icons.Outlined.Delete, contentDescription = "Remove keyframe", tint = Danger, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
                         LabeledSlider("Fade in", track.fadeIn, 0f, 8f, "s", vm) { v -> vm.updateAudio(track.id) { it.copy(fadeIn = v) } }
                         LabeledSlider("Fade out", track.fadeOut, 0f, 8f, "s", vm) { v -> vm.updateAudio(track.id) { it.copy(fadeOut = v) } }
                         ParamField(
@@ -1232,6 +1265,7 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                     KeyframeProperty.X -> (if (ov.hasFreePosition) ov.x else 0.5f).toDouble()
                                     KeyframeProperty.Y -> (if (ov.hasFreePosition) ov.y else 0.5f).toDouble()
                                     KeyframeProperty.SCALE -> ov.scale.toDouble()
+                                    KeyframeProperty.VOLUME -> ov.opacity.toDouble()
                                 }
                                 vm.addOverlayKeyframe(ov.id, kfProp, local, value)
                             },

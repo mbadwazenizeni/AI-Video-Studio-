@@ -186,7 +186,9 @@ fun CompositePreview(
                 }
                 val targetMs = (first.offsetSec * 1_000).toLong().coerceAtLeast(0)
                 if (abs(audioPlayer.currentPosition - targetMs) > 300) audioPlayer.seekTo(targetMs)
-                audioPlayer.volume = first.track.volume.coerceIn(0f, 1f)
+                val localT = pos - first.track.startSec
+                val vol = KeyframeInterpolator.valueAt(first.track.volumeKeyframes, KeyframeProperty.VOLUME, localT, baseVolume = first.track.volume.toDouble()).toFloat()
+                audioPlayer.volume = vol.coerceIn(0f, 1f)
                 audioPlayer.play()
             } else {
                 audioPlayer.pause()

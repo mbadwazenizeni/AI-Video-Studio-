@@ -81,6 +81,8 @@ data class TimelineAudio(
     val denoise: Boolean = false,
     /** Loudness-normalize the track to broadcast level (-14 LUFS). */
     val loudnorm: Boolean = false,
+    /** Volume automation keyframes (times relative to startSec; values are absolute gain). */
+    val volumeKeyframes: List<Keyframe> = emptyList(),
 ) {
     val effectiveEnd: Double get() = if (trimEnd > 0) trimEnd else durationSec
     val effectiveDuration: Double get() = (effectiveEnd - trimStart).coerceAtLeast(0.0)

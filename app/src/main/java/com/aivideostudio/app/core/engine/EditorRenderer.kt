@@ -6,6 +6,7 @@ import com.aivideostudio.app.core.model.FitMode
 import com.aivideostudio.app.core.model.Keyframe
 import com.aivideostudio.app.core.model.KeyframeInterpolator
 import com.aivideostudio.app.core.model.KeyframeProperty
+import com.aivideostudio.app.core.model.KeyframeExpression
 import com.aivideostudio.app.core.model.LookPresets
 import com.aivideostudio.app.core.model.MediaInfo
 import com.aivideostudio.app.core.model.MediaKind
@@ -180,7 +181,7 @@ object EditorRenderer {
                     chain.add("asetpts=PTS-STARTPTS")
                 }
                 if (track.denoise) chain.add("afftdn=nr=12:nf=-30,highpass=f=80")
-                chain.add("volume=${FfmpegUtils.num(track.volume)}")
+                chain.add(KeyframeExpression.volumeFilter(track.volumeKeyframes) ?: "volume=${FfmpegUtils.num(track.volume)}")
                 if (track.fadeIn > 0) {
                     val fadeInDuration = if (effectiveDuration > 0.0) minOf(track.fadeIn.toDouble(), effectiveDuration) else track.fadeIn.toDouble()
                     chain.add("afade=t=in:st=0:d=${FfmpegUtils.sec(fadeInDuration)}")
