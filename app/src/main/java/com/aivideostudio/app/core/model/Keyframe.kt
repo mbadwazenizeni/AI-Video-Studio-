@@ -5,7 +5,7 @@ import kotlin.math.pow
 
 /** A property that can be animated with keyframes. */
 @Serializable
-enum class KeyframeProperty { X, Y, SCALE, OPACITY }
+enum class KeyframeProperty { X, Y, SCALE, OPACITY, VOLUME }
 
 /** Interpolation curve between two keyframes. */
 @Serializable
@@ -57,12 +57,14 @@ object KeyframeInterpolator {
         baseY: Double = 0.0,
         baseScale: Double = 1.0,
         baseOpacity: Double = 1.0,
+        baseVolume: Double = 1.0,
     ): Double {
         val base = when (property) {
             KeyframeProperty.X -> baseX
             KeyframeProperty.Y -> baseY
             KeyframeProperty.SCALE -> baseScale
             KeyframeProperty.OPACITY -> baseOpacity
+            KeyframeProperty.VOLUME -> baseVolume
         }
         val track = keyframes.filter { it.property == property }.sortedBy { it.timeSec }
         if (track.isEmpty()) return base
