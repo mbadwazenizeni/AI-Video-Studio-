@@ -1,8 +1,11 @@
 package com.aivideostudio.app.ui.screens
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.core.content.ContextCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentCut
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Redo
@@ -82,7 +86,9 @@ import com.aivideostudio.app.core.model.JobStatus
 import com.aivideostudio.app.core.model.KeyframeProperty
 import com.aivideostudio.app.core.model.KeyframeTrack
 import com.aivideostudio.app.core.model.LookPresets
+import com.aivideostudio.app.core.model.AccessibilityLabels
 import com.aivideostudio.app.core.model.EditorLayout
+import com.aivideostudio.app.core.model.Voiceover
 import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.Sticker
 import com.aivideostudio.app.core.model.StickerCatalog
@@ -101,6 +107,7 @@ import com.aivideostudio.app.core.model.Transitions
 import com.aivideostudio.app.data.JobManager
 import com.aivideostudio.app.data.ProjectBundle
 import com.aivideostudio.app.engine.MediaProbe
+import com.aivideostudio.app.engine.VoiceoverRecorder
 import com.aivideostudio.app.ui.components.CompositePreview
 import com.aivideostudio.app.ui.components.MediaThumbnail
 import com.aivideostudio.app.ui.components.ParamField
@@ -140,6 +147,13 @@ class EditorViewModel : ViewModel() {
     private val redoHistory = mutableListOf<Project>()
     private var editGestureBefore: Project? = null
     private var loaded = false
+
+    var isRecording by mutableStateOf(false)
+        private set
+    var recordingElapsedSec by mutableStateOf(0f)
+        private set
+    private var voiceoverRecorder: VoiceoverRecorder? = null
+    private var recordingTicker: kotlinx.coroutines.Job? = null
 
     // Autosave lives on its own scope (not viewModelScope) so the final flush in onCleared
     // still runs after viewModelScope is cancelled. The scope is cancelled once flushed.
@@ -225,6 +239,8 @@ class EditorViewModel : ViewModel() {
             autosave.flush()
             autosaveScope.cancel()
         }
+        recordingTicker?.cancel()
+        voiceoverRecorder?.cancel()
         super.onCleared()
     }
 
@@ -344,6 +360,49 @@ class EditorViewModel : ViewModel() {
             } catch (error: Exception) {
                 errorMessage = error.message?.take(240) ?: "Could not import the audio track."
             }
+        }
+    }
+
+    /** Begin microphone capture (caller must hold RECORD_AUDIO). */
+    fun startVoiceover() {
+        if (isRecording) return
+        errorMessage = null
+        runCatching {
+            val r = VoiceoverRecorder(AppGraph.appContext)
+            r.start()
+            voiceoverRecorder = r
+            isRecording = true
+            recordingElapsedSec = 0f
+            recordingTicker = viewModelScope.launch {
+                while (isActive && isRecording) {
+                    delay(100)
+                    recordingElapsedSec += 0.1f
+                }
+            }
+        }.onFailure {
+            errorMessage = "Could not start recording: ${it.message?.take(160)}"
+            isRecording = false
+        }
+    }
+
+    /** Stop capture and add the recording as an audio track at the playhead. */
+    fun stopVoiceover(atPlayheadSec: Double) {
+        val r = voiceoverRecorder ?: return
+        recordingTicker?.cancel()
+        recordingTicker = null
+        voiceoverRecorder = null
+        isRecording = false
+        val path = runCatching { r.stop() }.getOrNull()
+        if (path == null) {
+            errorMessage = "Recording was too short to save."
+            return
+        }
+        viewModelScope.launch {
+            runCatching {
+                val info = MediaProbe.probe(path)
+                val track = Voiceover.trackFor(path, "Voiceover", info.durationSec, atPlayheadSec)
+                mutate { it.copy(audioTracks = it.audioTracks + track) }
+            }.onFailure { errorMessage = "Could not add the voiceover: ${it.message?.take(160)}" }
         }
     }
 
@@ -538,6 +597,9 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     }
     val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.addAudio(uri)
+    }
+    val recordPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) vm.startVoiceover()
     }
     val overlayPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.addOverlay(uri)
@@ -901,6 +963,33 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 Icon(Icons.Outlined.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text("Add audio track")
+            }
+            if (vm.isRecording) {
+                Card(colors = CardDefaults.cardColors(containerColor = Danger.copy(alpha = 0.15f)), modifier = Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Recording ${AccessibilityLabels.spokenDuration(vm.recordingElapsedSec.toDouble())}",
+                            color = Danger, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                        )
+                        Button(onClick = { vm.stopVoiceover(timelinePosition.toDouble()) }) { Text("Stop") }
+                    }
+                }
+                Text("Recording voiceover at the playhead. Press Stop to add it as a track.", color = TextMid, style = MaterialTheme.typography.labelSmall)
+            } else {
+                OutlinedButton(
+                    onClick = {
+                        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                            vm.startVoiceover()
+                        } else {
+                            recordPermission.launch(Manifest.permission.RECORD_AUDIO)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Record voiceover at playhead")
+                }
             }
             project.audioTracks.forEach { track ->
                 Card(colors = CardDefaults.cardColors(containerColor = InkElevated), modifier = Modifier.fillMaxWidth()) {

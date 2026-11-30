@@ -11,6 +11,7 @@ import com.aivideostudio.app.data.remote.TemplatesRepository
 
 /** Simple service locator — one instance of each repository for the whole app. */
 object AppGraph {
+    lateinit var appContext: android.content.Context
     lateinit var settingsStore: SettingsStore
     lateinit var mediaRepository: MediaRepository
     lateinit var projectStore: ProjectStore
@@ -22,6 +23,7 @@ object AppGraph {
 class AiVideoStudioApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        AppGraph.appContext = this
         AppGraph.settingsStore = SettingsStore(this)
         AppGraph.mediaRepository = MediaRepository(this)
         AppGraph.projectStore = ProjectStore(this)
