@@ -7,6 +7,7 @@ import com.aivideostudio.app.core.model.Keyframe
 import com.aivideostudio.app.core.model.KeyframeInterpolator
 import com.aivideostudio.app.core.model.KeyframeProperty
 import com.aivideostudio.app.core.model.KeyframeExpression
+import com.aivideostudio.app.core.model.SpeedCurve
 import com.aivideostudio.app.core.model.LookPresets
 import com.aivideostudio.app.core.model.MediaInfo
 import com.aivideostudio.app.core.model.MediaKind
@@ -80,6 +81,41 @@ object EditorRenderer {
             }
             val hasAudio = !isImage && (info?.hasAudio ?: true)
             if (!hasAudio) args.addAll(listOf("-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"))
+
+            // Speed-curve clips render as a concat of constant-speed pieces in one pass.
+            if (!isImage && clip.speedCurve.isNotEmpty()) {
+                val sourceDur = (clip.effectiveEnd - clip.trimStart).coerceAtLeast(0.0)
+                val segs = SpeedCurve.segments(clip.speedCurve, sourceDur)
+                val post = mutableListOf<String>()
+                post.add(FfmpegUtils.scaleFilter(w, h, fit))
+                val lookC = LookPresets.byId(clip.lookId)
+                if (clip.lookId != "none" && !LookPresets.needsSplit(clip.lookId) && lookC.videoFilters.isNotBlank()) post.add(lookC.videoFilters)
+                post.addAll(FfmpegUtils.colorGrade(clip.brightness, clip.contrast, clip.saturation, clip.temperature, clip.lutPath))
+                if (clip.fadeIn > 0) post.add("fade=t=in:st=0:d=${FfmpegUtils.sec(clip.fadeIn.toDouble())}")
+                if (clip.fadeOut > 0 && segDur > clip.fadeOut) post.add("fade=t=out:st=${FfmpegUtils.sec(segDur - clip.fadeOut)}:d=${FfmpegUtils.sec(clip.fadeOut.toDouble())}")
+                post.add("fps=$fps"); post.add("format=yuv420p"); post.add("setsar=1")
+                val fcParts = mutableListOf(SpeedCurve.videoFilter(segs, "0:v", "vcurve") + ";[vcurve]" + post.joinToString(",") + "[vout]")
+                if (hasAudio) {
+                    val aParts = segs.mapIndexed { k, s ->
+                        "[0:a]atrim=start=${FfmpegUtils.sec(s.startSec)}:end=${FfmpegUtils.sec(s.endSec)},asetpts=PTS-STARTPTS,${FfmpegUtils.atempoChain(s.speed.toFloat())}[ac$k]"
+                    }
+                    val aLabels = segs.indices.joinToString("") { "[ac$it]" }
+                    val aPostFilters = mutableListOf<String>()
+                    if (clip.volume != 1f) aPostFilters.add("volume=${FfmpegUtils.num(clip.volume)}")
+                    if (clip.fadeIn > 0) aPostFilters.add("afade=t=in:st=0:d=${FfmpegUtils.sec(clip.fadeIn.toDouble())}")
+                    if (clip.fadeOut > 0 && segDur > clip.fadeOut) aPostFilters.add("afade=t=out:st=${FfmpegUtils.sec(segDur - clip.fadeOut)}:d=${FfmpegUtils.sec(clip.fadeOut.toDouble())}")
+                    val aTail = if (aPostFilters.isNotEmpty()) "," + aPostFilters.joinToString(",") else ""
+                    fcParts.add(aParts.joinToString(";"))
+                    fcParts.add("${aLabels}concat=n=${segs.size}:v=0:a=1[acurve]$aTail[aout]")
+                }
+                args.addAll(listOf("-filter_complex", fcParts.joinToString(";"), "-map", "[vout]"))
+                if (hasAudio) args.addAll(listOf("-map", "[aout]")) else args.addAll(listOf("-map", "1:a", "-shortest"))
+                args.addAll(FfmpegUtils.videoEncoder(codec, quality, gpl))
+                args.addAll(FfmpegUtils.audioEncoder("mp4"))
+                args.addAll(listOf("-movflags", "+faststart", segPath))
+                steps.add(CommandStep("Rendering speed curve ${i + 1}", args, 0.1f))
+                return@forEachIndexed
+            }
 
             val vFilters = mutableListOf<String>()
             if (!isImage && clip.reverse) vFilters.add("reverse")

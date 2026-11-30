@@ -97,7 +97,7 @@ fun CompositePreview(
     val totalDuration = remember(clips) { TimelineTiming.duration(clips) }
     val clipsSignature = remember(clips) {
         clips.filter { it.kind == MediaKind.VIDEO && !it.isFrozen }
-            .joinToString("|") { "${it.path}:${it.trimStart}:${it.effectiveEnd}:${it.speed}" }
+            .joinToString("|") { "${it.path}:${it.trimStart}:${it.effectiveEnd}:${it.speed}:${it.speedCurve.joinToString(",") { p -> "${p.timeSec}@${p.speed}" }}" }
     }
     val audioSignature = remember(project.audioTracks) {
         project.audioTracks.joinToString("|") { "${it.id}:${it.path}:${it.startSec}:${it.trimStart}:${it.effectiveDuration}" }
@@ -143,9 +143,9 @@ fun CompositePreview(
             val player = videoPlayer ?: return
             val active = TimelinePlayback.clipAt(clips, toSec) ?: return
             if (active.videoItemIndex >= 0) {
-                val withinMs = (active.positionInClipSec * active.clip.speed * 1_000).toLong().coerceAtLeast(0)
+                val withinMs = (active.positionInClipSec * previewSpeed(active.clip) * 1_000).toLong().coerceAtLeast(0)
                 player.seekTo(active.videoItemIndex, withinMs)
-                player.setPlaybackParameters(PlaybackParameters(active.clip.speed))
+                player.setPlaybackParameters(PlaybackParameters(previewSpeed(active.clip)))
             }
         }
 
@@ -166,12 +166,12 @@ fun CompositePreview(
             val active = TimelinePlayback.clipAt(clips, pos)
             if (active != null && active.videoItemIndex >= 0 && videoPlayer != null) {
                 if (videoPlayer.currentMediaItemIndex != active.videoItemIndex) seekVideo(pos)
-                videoPlayer.setPlaybackParameters(PlaybackParameters(active.clip.speed))
+                videoPlayer.setPlaybackParameters(PlaybackParameters(previewSpeed(active.clip)))
                 videoPlayer.play()
                 val itemIdx = videoPlayer.currentMediaItemIndex
                 val clipIdx = videoClipIndices.getOrNull(itemIdx) ?: active.index
                 val c = clips[clipIdx]
-                pos = starts[clipIdx] + videoPlayer.currentPosition / 1_000.0 / c.speed
+                pos = starts[clipIdx] + videoPlayer.currentPosition / 1_000.0 / previewSpeed(c)
             } else {
                 videoPlayer?.pause()
                 pos += 0.1
@@ -328,6 +328,17 @@ private fun FrozenFrame(clip: TimelineClip, modifier: Modifier = Modifier) {
     } else {
         Box(modifier.background(Color.Black))
     }
+}
+
+/**
+ * Preview playback rate. Speed-curve clips play at their average rate so the
+ * preview clock stays consistent; the true ramp is rendered on export.
+ */
+private fun previewSpeed(clip: TimelineClip): Float {
+    if (clip.speedCurve.isEmpty()) return clip.speed
+    val span = (clip.effectiveEnd - clip.trimStart).coerceAtLeast(0.0)
+    val dur = clip.effectiveDuration.coerceAtLeast(0.01)
+    return (span / dur).toFloat().coerceIn(0.25f, 4f)
 }
 
 private fun anchorX(position: String): Float = when (position) {
