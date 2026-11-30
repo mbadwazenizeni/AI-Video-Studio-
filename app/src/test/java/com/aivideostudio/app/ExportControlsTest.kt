@@ -2,6 +2,7 @@ package com.aivideostudio.app
 
 import com.aivideostudio.app.core.engine.EditorRenderer
 import com.aivideostudio.app.core.engine.FfmpegUtils
+import com.aivideostudio.app.core.engine.RenderPlan
 import com.aivideostudio.app.core.engine.VideoCommands
 import com.aivideostudio.app.core.model.MediaInfo
 import com.aivideostudio.app.core.model.MediaKind
@@ -146,5 +147,31 @@ class ExportControlsTest {
         assertTrue(high.containsAll(listOf("-crf", "20")))
         val default = VideoCommands.joinWithTransitions(infos, "/out.mp4", 1280, 720, 30, "fade", 0.5, true)
         assertTrue(default.containsAll(listOf("-crf", "24")))
+    }
+
+    // ── Render-time estimate ──
+
+    @Test fun renderEstimateScalesWithPassesAndCodec() {
+        val one = FfmpegUtils.estimateRenderSeconds(60.0, 1920, 1080, 30, "h264", "balanced", 1)
+        val three = FfmpegUtils.estimateRenderSeconds(60.0, 1920, 1080, 30, "h264", "balanced", 3)
+        assertTrue(three > one)
+        val hevc = FfmpegUtils.estimateRenderSeconds(60.0, 1920, 1080, 30, "hevc", "balanced", 1)
+        assertTrue(hevc > one)
+        assertEquals(0.0, FfmpegUtils.estimateRenderSeconds(0.0, 1920, 1080, 30, "h264", "balanced", 3), 0.0)
+    }
+
+    @Test fun renderInputsDerivePassCount() {
+        val project = Project(
+            id = "p", name = "n",
+            clips = listOf(TimelineClip("c1", "/a.mp4", MediaKind.VIDEO, durationSec = 10.0)),
+            texts = listOf(com.aivideostudio.app.core.model.TimelineText("t1", "Hi", "minimal")),
+            overlays = listOf(com.aivideostudio.app.core.model.TimelineOverlay("o1", "/logo.png", MediaKind.IMAGE)),
+        )
+        val inputs = RenderPlan.inputsFor(project)
+        assertEquals(1, inputs.staticTextCount)
+        assertEquals(0, inputs.animatedTextCount)
+        assertTrue(RenderPlan.foldStaticTextIntoOverlays(inputs))
+        // 1 clip + 1 overlay pass (static title folded in) = 2 video encodes.
+        assertEquals(2, RenderPlan.videoEncodes(inputs))
     }
 }

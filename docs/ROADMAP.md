@@ -1,12 +1,12 @@
 # Roadmap — toward CapCut-class editing & creation
 
-**Status refresh:** `main @ 2bb1f32` (PRs #1–#55 merged). The earlier audit (which cited `main @ 2f98c5b` / PRs #1–#26) has been fully executed or superseded; this file now tracks what is actually left. Items marked **verify on device** still need a physical phone before they can be called done — CI proves compilation, unit tests, lint (advisory) and an R8 release build, not runtime behavior.
+**Status refresh:** `main @ d9fd046` (PRs #1–#56 merged). The earlier audit (which cited `main @ 2f98c5b` / PRs #1–#26) has been fully executed or superseded; this file now tracks what is actually left. Items marked **verify on device** still need a physical phone before they can be called done — CI proves compilation, unit tests, lint (advisory) and an R8 release build, not runtime behavior.
 
 > **If we do only three things next:** (1) a device-verification pass on the current build, (2) P1.2 Stage B real-time compositor, (3) P3.1 remainder — normalize + join fusion. Everything else is ordered to support them.
 
 ---
 
-## 1. Done (audit → PRs #27–#55)
+## 1. Done (audit → PRs #27–#56)
 
 | Item | PR |
 |---|---|
@@ -37,8 +37,9 @@
 | P3.1 (partial) — fold static titles into the overlay pass (one fewer encode) + `RenderPlan` model | #51 (superseded by #54) |
 | P3.3 (expanded) — `UndoStack` extraction + golden render-plan determinism test | #53 |
 | P2.5 — 540p editing proxies for tall video sources (edit against proxies, export against originals) | #55 |
+| P3.1-companion (ETA) — render-time estimate heuristic (`RenderPlan.videoEncodes` × `estimateRenderSeconds`) surfaced in the export sheet | #56 |
 | P3.1 unified single-pass render graph — static drawtext + animated ASS + picture overlays chained in ONE filter_complex/encode writing the final artifact directly | #54 |
-| 27 JVM test classes / ~270 JVM tests (split/timing, migrations, bundles, keyframes, templates, speed curves, single-pass, golden render-plan, proxies, …) | #28–#55 |
+| 27 JVM test classes / ~280 JVM tests (split/timing, migrations, bundles, keyframes, templates, speed curves, single-pass, golden render-plan, proxies, ETA, …) | #28–#56 |
 
 ## 2. Left — in priority order
 
@@ -55,7 +56,7 @@
 
 ### Trust & quality
 8. **P3.3 Test pyramid, continued** — `UndoStack` + a golden render-plan determinism test landed in #53; queue cancel/isolation, store round-trip/migration/corruption, snapshot isolation and autosave are covered; #54 added the unified-pass JVM suite. Still left: `androidTest`/instrumented sources and **frame-hash/SSIM** render-parity tests (need a device/emulator). **Effort: M (ongoing).**
-9. **P3.1-companion: export ETA accuracy** — the size/time estimate uses bitrate math against CRF encoding; thread the real encoder settings through, as started in P1.7.
+9. **P3.1-companion: export ETA accuracy** — a render-time heuristic shipped in #56 (pass count × resolution/fps/codec/quality model). Left: calibrate the heuristic against real encoder wall-clock on a phone; the file-size estimate still uses bitrate math against CRF.
 
 ### Docs & release hygiene
 10. **Keep this file and the README current** — every merged feature PR should move its line from §2 to §1.
