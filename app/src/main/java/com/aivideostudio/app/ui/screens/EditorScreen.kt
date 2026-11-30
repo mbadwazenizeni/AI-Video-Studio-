@@ -690,6 +690,11 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
         audioKbps = exportPreset.audioBitrateKbps,
     )
     val availableSpaceBytes = AppGraph.mediaRepository.exportsDir.usableSpace
+    val renderPasses = RenderPlan.videoEncodes(RenderPlan.inputsFor(project))
+    val estimatedRenderSeconds = FfmpegUtils.estimateRenderSeconds(
+        totalDuration, exportW, exportH, exportPreset.fps,
+        project.exportCodec, project.exportQuality, renderPasses,
+    )
 
     LaunchedEffect(project.clips, selectedClipIndex) {
         if (project.clips.isEmpty()) {
@@ -1453,6 +1458,10 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                 color = TextMid, style = MaterialTheme.typography.bodyMedium,
             )
             Text(
+                "Estimated render time ${formatDuration(estimatedRenderSeconds)} · $renderPasses video ${if (renderPasses == 1) "pass" else "passes"} (device-dependent)",
+                color = TextMid, style = MaterialTheme.typography.labelMedium,
+            )
+            Text(
                 "Lower-resolution footage may be upscaled to fit. Upscaling changes output dimensions but does not restore source detail.",
                 color = TextMid, style = MaterialTheme.typography.labelMedium,
             )
@@ -1582,6 +1591,11 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
 private fun formatBytes(bytes: Long): String {
     if (bytes < 1_000_000) return "${(bytes / 1_000).coerceAtLeast(0)} KB"
     return "${"%.1f".format(bytes / 1_000_000.0)} MB"
+}
+
+private fun formatDuration(seconds: Double): String {
+    val s = seconds.toInt().coerceAtLeast(0)
+    return if (s < 60) "~${s}s" else "~${s / 60}m ${s % 60}s"
 }
 
 private fun clipIndexAtTime(clips: List<TimelineClip>, positionSec: Double): Int =

@@ -1,5 +1,9 @@
 package com.aivideostudio.app.core.engine
 
+import com.aivideostudio.app.core.model.Project
+import com.aivideostudio.app.core.model.TextAnimation
+import com.aivideostudio.app.core.model.TextStyles
+
 /** Inputs describing a project's render-relevant content (counts only). */
 data class RenderPlanInputs(
     val clipCount: Int,
@@ -17,6 +21,18 @@ data class RenderPlanInputs(
  * instead of burning them in a separate encode.
  */
 object RenderPlan {
+
+    /** Derive the render inputs from a project (static vs animated titles, transitions, …). */
+    fun inputsFor(project: Project): RenderPlanInputs {
+        val static = project.texts.count { TextCommands.effectiveAnimation(it, TextStyles.byId(it.styleId)) == TextAnimation.NONE }
+        return RenderPlanInputs(
+            clipCount = project.clips.size,
+            hasTransitions = project.clips.drop(1).any { it.transitionIn != "none" },
+            staticTextCount = static,
+            animatedTextCount = project.texts.size - static,
+            overlayCount = project.overlays.size,
+        )
+    }
 
     /** Static titles can ride along in the overlay pass when overlays are present. */
     fun foldStaticTextIntoOverlays(inputs: RenderPlanInputs): Boolean =
