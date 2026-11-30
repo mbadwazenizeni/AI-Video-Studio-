@@ -5,6 +5,7 @@ name: Build Android APK
 on:
   push:
     branches: [main, "arena/**"]
+    tags: ["v*"]
     paths-ignore:
       - "docs/**"
       - "preview/**"
@@ -154,6 +155,7 @@ jobs:
           retention-days: 90
 
       - name: Publish to rolling release
+        if: github.ref_type == 'branch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -165,5 +167,22 @@ jobs:
           **Install:** download \`AI-Video-Studio.apk\` below on an Android 8.0+ (arm64) phone, open it, and allow installs from your browser when prompted.
 
           Built from commit ${GITHUB_SHA}. Debug builds are signed with the standard Android debug key." \
+            --prerelease \
+            --target "${GITHUB_SHA}"
+
+      # Pinned tester builds: pushing a `v*` tag publishes a release named after the
+      # tag that is NOT overwritten by later pushes (unlike the rolling latest-debug).
+      - name: Publish tagged snapshot release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/AI-Video-Studio.apk \
+            --title "AI Video Studio ${GITHUB_REF_NAME} (debug snapshot)" \
+            --notes "Pinned debug snapshot of AI Video Studio, tag \`${GITHUB_REF_NAME}\`.
+
+          **Install:** download \`AI-Video-Studio.apk\` below on an Android 8.0+ (arm64) phone, open it, and allow installs from your browser when prompted.
+
+          Built from commit ${GITHUB_SHA}. This release is pinned to the tag and is not overwritten by later pushes. Debug builds are signed with the standard Android debug key." \
             --prerelease \
             --target "${GITHUB_SHA}"

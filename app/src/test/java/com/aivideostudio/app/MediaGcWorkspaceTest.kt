@@ -1,11 +1,11 @@
 package com.aivideostudio.app
 
+import com.aivideostudio.app.core.model.MediaGc
 import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.Project
 import com.aivideostudio.app.core.model.TimelineAudio
 import com.aivideostudio.app.core.model.TimelineClip
 import com.aivideostudio.app.core.model.TimelineOverlay
-import com.aivideostudio.app.core.model.WorkspaceMediaGc
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -15,10 +15,11 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 
 /**
- * JVM tests for P3.2 workspace media garbage collection: reference counting across all
- * projects, canonical-path comparison, age gating, and best-effort reclamation.
+ * Filesystem-level JVM tests for the unified MediaGc workspace scan (P3.2 hardening):
+ * reference counting across all projects, canonical-path comparison, age gating and
+ * best-effort reclamation. Policy-only tests live in MediaGcTest.
  */
-class WorkspaceMediaGcTest {
+class MediaGcWorkspaceTest {
 
     @get:Rule val tmp = TemporaryFolder()
 
@@ -51,14 +52,13 @@ class WorkspaceMediaGcTest {
         val overlay = mediaFile(dir, "sticker.png")
         val proxy = mediaFile(dir, "proxy.mp4")
         val p = project("p", clip = clip.path, lut = lut.path, audio = audio.path, overlay = overlay.path, proxy = proxy.path)
-        val keep = WorkspaceMediaGc.referencedKeepSet(listOf(p))
+        val keep = MediaGc.referencedKeepSet(listOf(p))
         listOf(clip, lut, audio, overlay, proxy).forEach { assertTrue("missing $it", canonical(it.path) in keep) }
     }
 
     @Test fun blankLutAndBlankProxyAreNotReferenced() {
         val p = project("p", clip = "/clip.mp4")
-        val keep = WorkspaceMediaGc.referencedKeepSet(listOf(p))
-        assertEquals(setOf(canonical("/clip.mp4")), keep)
+        assertEquals(setOf(canonical("/clip.mp4")), MediaGc.referencedKeepSet(listOf(p)))
     }
 
     @Test fun unreferencedFilesReportsOnlyOrphansAndKeepsFilesSharedAcrossProjects() {
@@ -72,7 +72,7 @@ class WorkspaceMediaGcTest {
             project("a", clip = onlyA.path, overlay = shared.path),
             project("b", audio = shared.path),
         )
-        val orphans = WorkspaceMediaGc.unreferencedFiles(projects, dir, minAgeMillis = 0, nowMillis = now)
+        val orphans = MediaGc.unreferencedWorkspaceFiles(projects, dir, minAgeMillis = 0, nowMillis = now)
         assertEquals(listOf(canonical(orphan.path)), orphans.map { canonical(it.path) })
     }
 
@@ -82,16 +82,15 @@ class WorkspaceMediaGcTest {
         val weird = File(dir, "./sub/../keep.mp4").path
         val now = System.currentTimeMillis()
         ref.setLastModified(now - 60_000)
-        val projects = listOf(project("p", clip = weird))
-        assertTrue(WorkspaceMediaGc.unreferencedFiles(projects, dir, 0, now).isEmpty())
+        assertTrue(MediaGc.unreferencedWorkspaceFiles(listOf(project("p", clip = weird)), dir, 0, now).isEmpty())
     }
 
     @Test fun freshFilesAreAgeGatedUnlessMinAgeIsZero() {
         val dir = ws()
         val fresh = mediaFile(dir, "fresh.mp4") // lastModified defaults to now
         val now = System.currentTimeMillis()
-        assertTrue(WorkspaceMediaGc.unreferencedFiles(emptyList(), dir, WorkspaceMediaGc.DEFAULT_MIN_AGE_MILLIS, now).isEmpty())
-        assertEquals(listOf(canonical(fresh.path)), WorkspaceMediaGc.unreferencedFiles(emptyList(), dir, 0, now).map { canonical(it.path) })
+        assertTrue(MediaGc.unreferencedWorkspaceFiles(emptyList(), dir, MediaGc.DEFAULT_MIN_AGE_MILLIS, now).isEmpty())
+        assertEquals(listOf(canonical(fresh.path)), MediaGc.unreferencedWorkspaceFiles(emptyList(), dir, 0, now).map { canonical(it.path) })
     }
 
     @Test fun reclaimDeletesOrphansReportsBytesAndLeavesReferencedUntouched() {
@@ -100,7 +99,7 @@ class WorkspaceMediaGcTest {
         val orphan = mediaFile(dir, "orphan.mp4", 120)
         val now = System.currentTimeMillis()
         listOf(keep, orphan).forEach { it.setLastModified(now - 60_000) }
-        val result = WorkspaceMediaGc.reclaim(listOf(project("p", clip = keep.path)), dir, 0, now)
+        val result = MediaGc.reclaim(listOf(project("p", clip = keep.path)), dir, 0, now)
         assertEquals(1, result.filesDeleted)
         assertEquals(120L, result.bytesFreed)
         assertTrue(keep.exists())
@@ -115,17 +114,17 @@ class WorkspaceMediaGcTest {
         listOf(shared, mine).forEach { File(it).setLastModified(now - 60_000) }
         val p1 = project("p1", clip = shared)
         val p2 = project("p2", clip = shared, overlay = mine)
-        // Deleting p1: p2 still references both → nothing collected.
-        assertTrue(WorkspaceMediaGc.reclaim(listOf(p2), dir, 0, now).filesDeleted == 0)
+        // p2 still references both → nothing collected
+        assertEquals(0, MediaGc.reclaim(listOf(p2), dir, 0, now).filesDeleted)
         assertTrue(File(shared).exists() && File(mine).exists())
-        // Deleting p2 as well: both files are unreferenced → collected.
-        val result = WorkspaceMediaGc.reclaim(emptyList(), dir, 0, now)
+        // p2 gone too → both collected
+        val result = MediaGc.reclaim(emptyList(), dir, 0, now)
         assertEquals(2, result.filesDeleted)
         assertEquals(30L, result.bytesFreed)
     }
 
     @Test fun emptyOrMissingWorkspaceYieldsNothing() {
-        assertTrue(WorkspaceMediaGc.unreferencedFiles(emptyList(), File(tmp.root, "does-not-exist")).isEmpty())
+        assertTrue(MediaGc.unreferencedWorkspaceFiles(emptyList(), File(tmp.root, "does-not-exist")).isEmpty())
     }
 
     @Test fun nestedOrphansAreCollectedDirectoriesAreNot() {
@@ -133,9 +132,9 @@ class WorkspaceMediaGcTest {
         val nested = File(dir, "sub/dir").apply { mkdirs() }
         mediaFile(nested, "nested_orphan.mp4", 50).setLastModified(System.currentTimeMillis() - 60_000)
         val now = System.currentTimeMillis()
-        val orphans = WorkspaceMediaGc.unreferencedFiles(emptyList(), dir, 0, now)
+        val orphans = MediaGc.unreferencedWorkspaceFiles(emptyList(), dir, 0, now)
         assertEquals(1, orphans.size)
-        assertTrue(nested.isDirectory) // the directory itself is never a delete target
+        assertTrue(nested.isDirectory) // directories are never delete targets
     }
 
     @Test fun summarizeCountsAndSizesWithoutDeleting() {
@@ -143,7 +142,7 @@ class WorkspaceMediaGcTest {
         mediaFile(dir, "a.mp4", 30).setLastModified(System.currentTimeMillis() - 60_000)
         mediaFile(dir, "b.mp4", 60).setLastModified(System.currentTimeMillis() - 60_000)
         val now = System.currentTimeMillis()
-        val summary = WorkspaceMediaGc.summarize(emptyList(), dir, 0, now)
+        val summary = MediaGc.summarize(emptyList(), dir, 0, now)
         assertEquals(2, summary.fileCount)
         assertEquals(90L, summary.bytes)
         assertEquals(2, dir.listFiles()?.size) // nothing deleted

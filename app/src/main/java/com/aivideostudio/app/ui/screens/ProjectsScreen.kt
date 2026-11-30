@@ -19,6 +19,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -46,10 +47,13 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.ui.platform.LocalContext
 import com.aivideostudio.app.AppGraph
 import com.aivideostudio.app.core.model.PlatformPreset
+import com.aivideostudio.app.core.model.ProjectSync
 import com.aivideostudio.app.core.model.ProjectTemplate
 import com.aivideostudio.app.core.model.TemplateCatalog
 import com.aivideostudio.app.core.model.TemplateMedia
+import com.aivideostudio.app.data.AppSettings
 import com.aivideostudio.app.data.ProjectBundle
+import com.aivideostudio.app.data.remote.AuthState
 import com.aivideostudio.app.engine.MediaProbe
 import com.aivideostudio.app.ui.components.EmptyState
 import com.aivideostudio.app.ui.components.MediaThumbnail
@@ -71,9 +75,13 @@ import java.util.UUID
 fun ProjectsScreen(navController: NavHostController) {
     val projects by AppGraph.projectStore.projects.collectAsStateWithLifecycle()
     val loadError by AppGraph.projectStore.loadError.collectAsStateWithLifecycle()
+    val settings by AppGraph.settingsStore.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val auth by AppGraph.authRepository.state(settings).collectAsStateWithLifecycle(initialValue = AuthState(false, null, true))
     val scope = rememberCoroutineScope()
     var pendingDelete by remember { mutableStateOf<com.aivideostudio.app.core.model.Project?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+    val canCloudSync = ProjectSync.shouldSync(settings.cloudSyncEnabled, auth.signedIn, settings.backendConfigured)
     val dateFormat = SimpleDateFormat("d MMM yyyy · HH:mm", Locale.getDefault())
     val context = LocalContext.current
     val bundlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -184,6 +192,15 @@ fun ProjectsScreen(navController: NavHostController) {
                                 .onFailure { errorMessage = it.message ?: "Could not duplicate the project." }
                         }
                     }) { Icon(Icons.Outlined.ContentCopy, contentDescription = "Duplicate project", tint = Cyan) }
+                    if (canCloudSync) {
+                        IconButton(onClick = {
+                            scope.launch {
+                                runCatching { AppGraph.cloudProjectRepository.push(settings, project) }
+                                    .onSuccess { statusMessage = "“${project.name}” backed up to your account." }
+                                    .onFailure { errorMessage = it.message ?: "Could not back up the project." }
+                            }
+                        }) { Icon(Icons.Outlined.CloudUpload, contentDescription = "Back up project to cloud", tint = Cyan) }
+                    }
                     IconButton(onClick = { pendingDelete = project }) {
                         Icon(Icons.Outlined.Delete, contentDescription = "Delete", tint = Danger)
                     }
@@ -196,19 +213,13 @@ fun ProjectsScreen(navController: NavHostController) {
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("Delete project?") },
-            text = { Text("${project.name} will be removed from this device. Imported media no other project uses will be removed too.") },
+            text = { Text("${project.name} will be removed from this device. Unused media imports stay in your workspace; reclaim them in Settings → Storage → Clean up unused media.") },
             confirmButton = {
                 TextButton(onClick = {
                     pendingDelete = null
                     scope.launch {
-                        runCatching {
-                            AppGraph.projectStore.delete(project.id)
-                            // Delete-time GC: reclaim this project's now-unreferenced imports.
-                            // Best-effort — any failure leaves files behind for the Settings sweep.
-                            runCatching {
-                                AppGraph.mediaRepository.reclaimUnreferencedWorkspace(AppGraph.projectStore.projects.value, minAgeMillis = 0)
-                            }
-                        }.onFailure { errorMessage = it.message ?: "Could not delete the project." }
+                        runCatching { AppGraph.projectStore.delete(project.id) }
+                            .onFailure { errorMessage = it.message ?: "Could not delete the project." }
                     }
                 }) { Text("Delete", color = Danger) }
             },
@@ -221,6 +232,14 @@ fun ProjectsScreen(navController: NavHostController) {
             title = { Text("Project action failed") },
             text = { Text(message) },
             confirmButton = { TextButton(onClick = { errorMessage = null }) { Text("OK") } },
+        )
+    }
+    statusMessage?.let { message ->
+        AlertDialog(
+            onDismissRequest = { statusMessage = null },
+            title = { Text("Cloud backup") },
+            text = { Text(message) },
+            confirmButton = { TextButton(onClick = { statusMessage = null }) { Text("OK") } },
         )
     }
     loadError?.let { message ->
