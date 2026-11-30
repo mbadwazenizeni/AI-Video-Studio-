@@ -2,7 +2,7 @@
 
 **Status refresh:** `main @ 55f8c63` (PRs #1–#49 merged). The earlier audit (which cited `main @ 2f98c5b` / PRs #1–#26) has been fully executed or superseded; this file now tracks what is actually left. Items marked **verify on device** still need a physical phone before they can be called done — CI proves compilation, unit tests, lint (advisory) and an R8 release build, not runtime behavior.
 
-> **If we do only three things next:** (1) a device-verification pass on the current build, (2) single-pass export graph (P3.1) for the felt speed win, (3) P1.2 Stage B real-time compositor. Everything else is ordered to support them.
+> **If we do only three things next:** (1) a device-verification pass on the current build, (2) P1.2 Stage B real-time compositor, (3) P2.5 proxy transcoding for 4K sources. Everything else is ordered to support them.
 
 ---
 
@@ -32,14 +32,16 @@
 | P2.3 voiceover recording at the playhead | #47 |
 | P1.6 volume automation keyframes for audio tracks | #48 |
 | Interactive web design-preview mirroring the app | #49 |
+| P1.1 remainder — ripple delete (downstream audio/text/overlay re-alignment) | #52 |
+| P3.1 single-pass render graph — static titles (drawtext) + animated titles (ASS) + picture overlays chained in ONE filter_complex/encode after the join | this PR |
 | 21 JVM test classes (split/timing, migrations, bundles, keyframes, templates, …) | #28–#49 |
 
 ## 2. Left — in priority order
 
 ### P3.x / verification — do first
 1. **Device-verification pass** (arm64, Android 8/12/15; a 4K source; a 10-clip timeline with music + titles + overlays; low-storage export; background/kill during export). **Nothing runtime has been executed on a phone yet.** File issues as PRs.
-2. **P3.1 Single-pass render graph** — `EditorRenderer.build` re-encodes up to ~6× (normalize → join → mix → ASS/drawtext → overlay). Compile the timeline into one `filter_complex` where FFmpeg allows (expect 2–3× faster exports). Keep multi-pass only where required (xfade chains, reverse). **Effort: L.**
-3. **P1.2 Stage B** — replace the Stage A playlist preview with a true GL/GPU compositor (or Media3 `Effect` chain) rendering the timeline graph live while scrubbing, sharing `TimelineTiming` with the export path. Enforce preview↔export parity with a golden-project render test (frame-hash/SSIM). **Effort: XL.**
+2. **P1.2 Stage B** — replace the Stage A playlist preview with a true GL/GPU compositor (or Media3 `Effect` chain) rendering the timeline graph live while scrubbing, sharing `TimelineTiming` with the export path. Enforce preview↔export parity with a golden-project render test (frame-hash/SSIM). **Effort: XL.**
+3. **Multi-pass remainder audit** — normalize (mandatory, per-clip) and the xfade-transition join are the only planned re-encode gaps left; reverse already runs per-clip in normalize. Wall-clock win from the merged pass should be measured on a 4K phone before further fusion.
 
 ### Features
 4. **P2.5 remainder — 540p proxy transcode on import** (thumbnails are cached; 4K sources still decode full-res for edit/preview). Edit against proxies, export against originals. **Effort: M–L.**
@@ -60,8 +62,7 @@
 ## 3. Suggested PR sequence (next up)
 
 1. Device-verification fixes (whatever the phone reveals)
-2. P3.1 single-pass render graph (+ timing tests)
-3. P2.5 proxies
+2. P2.5 proxies
 4. Speed curves (P1.5 remainder)
 5. P3.2 GC · P3.6 sync (as capacity allows)
 6. P3.3 golden-frame parity tests gating P1.2 Stage B

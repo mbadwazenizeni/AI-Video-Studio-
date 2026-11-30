@@ -305,7 +305,7 @@ Final cue
         val audioFilter = audioMix.args[audioMix.args.indexOf("-filter_complex") + 1]
         assertTrue(audioFilter.contains("[1:a]atrim=start=3.000:end=20.000,asetpts=PTS-STARTPTS"))
         assertTrue(audioFilter.contains("afade=t=out:st=15.000:d=2.000"))
-        assertTrue(plan.steps.any { it.label == "Burning text overlays" })
+        assertTrue(plan.steps.any { it.label == "Rendering texts & overlays" })
         assertTrue(plan.steps.any { it.args.firstOrNull() == "__WRITE_FILE__" })
         assertEquals("/out.mp4", plan.outputPath)
     }
