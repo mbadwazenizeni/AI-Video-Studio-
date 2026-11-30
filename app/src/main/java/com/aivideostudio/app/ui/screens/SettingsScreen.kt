@@ -14,10 +14,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,6 +44,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.aivideostudio.app.AppGraph
+import com.aivideostudio.app.core.model.MediaGc
+import com.aivideostudio.app.core.model.MediaReferences
 import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.data.AppSettings
@@ -57,6 +61,8 @@ import com.aivideostudio.app.ui.theme.TextMid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +75,8 @@ fun SettingsScreen(navController: NavHostController) {
     var authMessage by remember { mutableStateOf<String?>(null) }
     var authError by remember { mutableStateOf<String?>(null) }
     var showBackend by remember { mutableStateOf(false) }
+    var cleanupCandidates by remember { mutableStateOf<List<String>?>(null) }
+    var cleanupMessage by remember { mutableStateOf<String?>(null) }
     var url by remember(settings.supabaseUrl) { mutableStateOf(settings.supabaseUrl) }
     var key by remember(settings.supabaseAnonKey) { mutableStateOf(settings.supabaseAnonKey) }
     val scope = remember { CoroutineScope(Dispatchers.Main) }
@@ -152,8 +160,29 @@ fun SettingsScreen(navController: NavHostController) {
             Spacer(Modifier.width(8.dp))
             Text("Open file manager (cut · copy · paste)")
         }
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = {
+            scope.launch {
+                val candidates = withContext(Dispatchers.IO) {
+                    val referenced = MediaReferences.referencedPaths(AppGraph.projectStore.projects.value)
+                    val files = AppGraph.mediaRepository.workspaceDir.listFiles()
+                        ?.filter { it.isFile }?.map { it.absolutePath } ?: emptyList()
+                    MediaGc.candidates(files, referenced)
+                }
+                cleanupCandidates = candidates
+            }
+        }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Outlined.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Clean up unused media")
+        }
+        Text(
+            "Finds workspace files no project uses. Nothing is deleted until you confirm; media used by your projects is never touched.",
+            color = TextMid, style = MaterialTheme.typography.labelMedium,
+        )
+        cleanupMessage?.let { Text(it, color = Success, style = MaterialTheme.typography.labelMedium) }
 
-        // ── Backend ──
+        // ── Backend ─
         SectionHeader("AI backend")
         TextButton(onClick = { showBackend = !showBackend }) {
             Icon(Icons.Outlined.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -186,6 +215,42 @@ fun SettingsScreen(navController: NavHostController) {
             }
         }
         Spacer(Modifier.height(30.dp))
+    }
+
+    cleanupCandidates?.let { candidates ->
+        val bytes = MediaGc.reclaimableBytes(candidates) { File(it).length() }
+        AlertDialog(
+            onDismissRequest = { cleanupCandidates = null },
+            title = { Text("Clean up unused media?") },
+            text = {
+                Text(
+                    if (candidates.isEmpty()) "No unused media found — every workspace file is referenced by a project."
+                    else "${candidates.size} file(s) (${MediaGc.formatBytes(bytes)}) are not used by any project. They may be old AI/tool outputs. Delete them permanently? Media used by your projects is never touched.",
+                )
+            },
+            confirmButton = {
+                if (candidates.isNotEmpty()) {
+                    TextButton(onClick = {
+                        val toDelete = candidates
+                        cleanupCandidates = null
+                        scope.launch {
+                            val (deleted, freed) = withContext(Dispatchers.IO) {
+                                var count = 0
+                                var freedBytes = 0L
+                                toDelete.forEach { path ->
+                                    val f = File(path)
+                                    val size = f.length()
+                                    if (f.delete()) { count++; freedBytes += size }
+                                }
+                                count to freedBytes
+                            }
+                            cleanupMessage = "Removed $deleted file(s), freed ${MediaGc.formatBytes(freed)}."
+                        }
+                    }) { Text("Delete", color = Danger) }
+                }
+            },
+            dismissButton = { TextButton(onClick = { cleanupCandidates = null }) { Text(if (candidates.isEmpty()) "OK" else "Cancel") } },
+        )
     }
 }
 
