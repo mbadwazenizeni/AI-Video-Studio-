@@ -92,6 +92,7 @@ import com.aivideostudio.app.core.model.Voiceover
 import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.Sticker
 import com.aivideostudio.app.core.model.SpeedPoint
+import com.aivideostudio.app.core.model.UndoStack
 import com.aivideostudio.app.core.model.StickerCatalog
 import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.Project
@@ -144,8 +145,7 @@ class EditorViewModel : ViewModel() {
         private set
     var canRedo by mutableStateOf(false)
         private set
-    private val undoHistory = mutableListOf<Project>()
-    private val redoHistory = mutableListOf<Project>()
+    private val undoStack = UndoStack<Project>(40)
     private var editGestureBefore: Project? = null
     private var loaded = false
 
@@ -177,9 +177,9 @@ class EditorViewModel : ViewModel() {
     }
 
     private fun rememberUndo(snapshot: Project) {
-        undoHistory.add(snapshot)
-        if (undoHistory.size > 40) undoHistory.removeAt(0)
-        canUndo = undoHistory.isNotEmpty()
+        undoStack.push(snapshot)
+        canUndo = undoStack.canUndo
+        canRedo = undoStack.canRedo
     }
 
     fun beginEditGesture() {
@@ -191,8 +191,6 @@ class EditorViewModel : ViewModel() {
         editGestureBefore = null
         if (project.value == before) return
         rememberUndo(before)
-        redoHistory.clear()
-        canRedo = false
     }
 
     private fun mutate(transform: (Project) -> Project) {
@@ -200,29 +198,25 @@ class EditorViewModel : ViewModel() {
         val after = transform(before)
         if (after == before) return
         if (editGestureBefore == null) rememberUndo(before)
-        redoHistory.clear()
-        canRedo = false
         project.value = after
         persist(after)
     }
 
     fun undo() {
         endEditGesture()
-        val previous = undoHistory.removeLastOrNull() ?: return
-        redoHistory.add(project.value)
+        val previous = undoStack.undo(project.value) ?: return
         project.value = previous
-        canUndo = undoHistory.isNotEmpty()
-        canRedo = true
+        canUndo = undoStack.canUndo
+        canRedo = undoStack.canRedo
         persist(previous)
     }
 
     fun redo() {
         endEditGesture()
-        val next = redoHistory.removeLastOrNull() ?: return
-        undoHistory.add(project.value)
+        val next = undoStack.redo(project.value) ?: return
         project.value = next
-        canUndo = true
-        canRedo = redoHistory.isNotEmpty()
+        canUndo = undoStack.canUndo
+        canRedo = undoStack.canRedo
         persist(next)
     }
 
