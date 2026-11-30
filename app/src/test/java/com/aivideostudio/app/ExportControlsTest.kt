@@ -170,7 +170,7 @@ class ExportControlsTest {
         val inputs = RenderPlan.inputsFor(project)
         assertEquals(1, inputs.staticTextCount)
         assertEquals(0, inputs.animatedTextCount)
-        assertTrue(inputs.foldStaticTextIntoOverlays())
+        assertTrue(RenderPlan.foldStaticTextIntoOverlays(inputs))
         // 1 clip + 1 overlay pass (static title folded in) = 2 video encodes.
         assertEquals(2, RenderPlan.videoEncodes(inputs))
     }
