@@ -63,7 +63,7 @@
 ### Docs & release hygiene
 10. **Keep this file and the README current** — every merged feature PR should move its line from §2 to §1.
 11. **Tagged snapshot releases** for testers (the `latest-debug` rolling release is overwritten by any `main`/`arena/**` push — fine for CI, bad for pinned test builds).
-12. **Distribution** — Play Store listing, release signing (R8 compile is already checked), store assets, privacy policy, content rating. Only notes exist in `docs/SETUP.md` today.
+12. **Distribution** — a release-readiness guide now exists in **`docs/DISTRIBUTION.md`** (signing checklist, store-listing draft, privacy-policy template, data-safety table, content rating, account-deletion requirement). Left (needs accounts/keystore/device): generate the upload keystore + Play App Signing, host the privacy policy, capture store graphics on a phone, and implement the account-deletion flow.
 13. **Online AI end-to-end pass** — Edge Functions are deployed; the providers need keys (`SUNO_API_KEY`, `LUMA_API_KEY` or `REPLICATE_API_TOKEN`, `GROQ_API_KEY`, …) as Edge Function secrets plus a real on-device generation to be considered working. Not yet exercised end-to-end.
 
 ## 3. Suggested PR sequence (next up)
