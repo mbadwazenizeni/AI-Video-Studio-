@@ -109,6 +109,7 @@ import com.aivideostudio.app.core.model.Transitions
 import com.aivideostudio.app.data.JobManager
 import com.aivideostudio.app.data.ProjectBundle
 import com.aivideostudio.app.core.engine.ProxySpec
+import com.aivideostudio.app.core.engine.RenderPlan
 import com.aivideostudio.app.engine.MediaProbe
 import com.aivideostudio.app.engine.ProxyRepository
 import com.aivideostudio.app.engine.VoiceoverRecorder
