@@ -108,7 +108,9 @@ import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.core.model.Transitions
 import com.aivideostudio.app.data.JobManager
 import com.aivideostudio.app.data.ProjectBundle
+import com.aivideostudio.app.core.engine.ProxySpec
 import com.aivideostudio.app.engine.MediaProbe
+import com.aivideostudio.app.engine.ProxyRepository
 import com.aivideostudio.app.engine.VoiceoverRecorder
 import com.aivideostudio.app.ui.components.CompositePreview
 import com.aivideostudio.app.ui.components.MediaThumbnail
@@ -252,17 +254,29 @@ class EditorViewModel : ViewModel() {
             busy = true
             errorMessage = null
             try {
-                val clips = uris.map { uri ->
+                val built = uris.map { uri ->
                     val path = AppGraph.mediaRepository.import(uri)
                     val info = MediaProbe.probe(path)
-                    TimelineClip(
+                    val clip = TimelineClip(
                         id = UUID.randomUUID().toString(), path = path,
                         kind = info.kind,
                         // Photos get a default 4-second display duration on the timeline.
                         durationSec = if (info.kind == MediaKind.IMAGE) 4.0 else info.durationSec,
                     )
+                    clip to info.height
                 }
-                mutate { it.copy(clips = it.clips + clips) }
+                mutate { it.copy(clips = it.clips + built.map { it.first }) }
+                // Generate 540p editing proxies for tall videos in the background (best-effort).
+                built.forEach { (clip, height) ->
+                    if (ProxySpec.needsProxy(clip.kind, height)) {
+                        launch {
+                            runCatching {
+                                val proxy = ProxyRepository.proxyFor(AppGraph.appContext, clip.path, height)
+                                if (proxy != null) updateClip(clip.id) { it.copy(proxyPath = proxy.absolutePath) }
+                            }
+                        }
+                    }
+                }
             } catch (error: Exception) {
                 errorMessage = error.message?.take(240) ?: "Could not import the selected media."
             } finally {

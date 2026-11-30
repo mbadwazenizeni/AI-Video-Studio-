@@ -55,6 +55,8 @@ data class TimelineClip(
     val lutPath: String = "",
     /** Optional variable-speed curve (overrides [speed] when non-empty). */
     val speedCurve: List<SpeedPoint> = emptyList(),
+    /** Optional 540p editing proxy used for preview only; export uses [path]. Empty = none. */
+    val proxyPath: String = "",
 ) {
     val isFrozen: Boolean get() = freezeAtSec >= 0.0
     /** True when any manual color adjustment differs from neutral. */
