@@ -196,13 +196,19 @@ fun ProjectsScreen(navController: NavHostController) {
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("Delete project?") },
-            text = { Text("${project.name} will be removed from this device. Its imported media files will remain in your workspace.") },
+            text = { Text("${project.name} will be removed from this device. Imported media no other project uses will be removed too.") },
             confirmButton = {
                 TextButton(onClick = {
                     pendingDelete = null
                     scope.launch {
-                        runCatching { AppGraph.projectStore.delete(project.id) }
-                            .onFailure { errorMessage = it.message ?: "Could not delete the project." }
+                        runCatching {
+                            AppGraph.projectStore.delete(project.id)
+                            // Delete-time GC: reclaim this project's now-unreferenced imports.
+                            // Best-effort — any failure leaves files behind for the Settings sweep.
+                            runCatching {
+                                AppGraph.mediaRepository.reclaimUnreferencedWorkspace(AppGraph.projectStore.projects.value, minAgeMillis = 0)
+                            }
+                        }.onFailure { errorMessage = it.message ?: "Could not delete the project." }
                     }
                 }) { Text("Delete", color = Danger) }
             },

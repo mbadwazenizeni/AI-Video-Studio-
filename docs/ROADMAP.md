@@ -6,7 +6,7 @@
 
 ---
 
-## 1. Done (audit → PRs #27–#56)
+## 1. Done (audit → PRs #27–#56 + this PR)
 
 | Item | PR |
 |---|---|
@@ -38,8 +38,9 @@
 | P3.3 (expanded) — `UndoStack` extraction + golden render-plan determinism test | #53 |
 | P2.5 — 540p editing proxies for tall video sources (edit against proxies, export against originals) | #55 |
 | P3.1-companion (ETA) — render-time estimate heuristic (`RenderPlan.videoEncodes` × `estimateRenderSeconds`) surfaced in the export sheet | #56 |
+| P3.2 remainder — reference-counted workspace media GC (delete-time reclaim + Settings storage sweep with confirmation) | this PR |
 | P3.1 unified single-pass render graph — static drawtext + animated ASS + picture overlays chained in ONE filter_complex/encode writing the final artifact directly | #54 |
-| 27 JVM test classes / ~280 JVM tests (split/timing, migrations, bundles, keyframes, templates, speed curves, single-pass, golden render-plan, proxies, ETA, …) | #28–#56 |
+| 28 JVM test classes / ~290 JVM tests (split/timing, migrations, bundles, keyframes, templates, speed curves, single-pass, golden render-plan, proxies, ETA, media GC, …) | #28–#56 + this PR |
 
 ## 2. Left — in priority order
 
@@ -51,7 +52,7 @@
 ### Features
 4. **P2.5 remainder — proxies: device verification** — 540p editing proxies shipped in #55 (tall sources, edit against proxies, export against originals). Left: verify on a 4K phone; extend coverage if other aspect buckets lag. **Effort: S–M.**
 5. ~~**P1.5 remainder — speed ramps / curves**~~ **Shipped in #50** (`SpeedCurve` + segmented concat render + curves UI). Left: device verification of the exported ramp / audio pitch.
-6. **P3.2 remainder — per-project storage + media GC** (`projects.json` is still rewritten in full; imported media lives forever). Reference-count workspace media; delete unreferenced imports with the project. **Effort: M.**
+6. ~~**P3.2 remainder — per-project storage + media GC**~~ **Media GC shipped in this PR** (reference-counted workspace reclaim on project delete + a Settings-side sweep with preview/confirm). Left: per-project storage layout (`projects.json` still rewritten in full). **Effort: S.**
 7. **P3.6 remainder — optional cloud sync** (projects are local-only; `.aivs` bundle is the manual path). Opt-in sync of timeline projects via Supabase. **Effort: L.**
 
 ### Trust & quality
@@ -68,7 +69,7 @@
 
 1. Device-verification fixes (whatever the phone reveals)
 2. P3.1 remainder — normalize + join fusion (device-verified before/after)
-3. P3.2 GC · P3.6 sync (as capacity allows)
+3. P3.6 sync (as capacity allows)
 4. P3.3 golden-frame parity tests gating P1.2 Stage B
 
 ## 4. Explicit non-goals (unchanged)

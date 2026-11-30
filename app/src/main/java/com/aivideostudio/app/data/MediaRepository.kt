@@ -10,6 +10,8 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import com.aivideostudio.app.core.model.MediaKind
+import com.aivideostudio.app.core.model.Project
+import com.aivideostudio.app.core.model.WorkspaceMediaGc
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -105,6 +107,29 @@ class MediaRepository(private val context: Context) {
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
+    }
+
+    // ── Workspace garbage collection (P3.2) ────────────────────────────────
+
+    /**
+     * Scan the workspace for files no project references (reference-counted across all
+     * projects, canonical paths). [minAgeMillis] guards files created moments ago;
+     * pass 0 when reclaiming right after an explicit project deletion. Returns a
+     * summary for a confirmation dialog; nothing is deleted here.
+     */
+    suspend fun unreferencedWorkspaceSummary(
+        projects: Collection<Project>,
+        minAgeMillis: Long = WorkspaceMediaGc.DEFAULT_MIN_AGE_MILLIS,
+    ): WorkspaceMediaGc.GcSummary = withContext(Dispatchers.IO) {
+        WorkspaceMediaGc.summarize(projects, workspaceDir, minAgeMillis)
+    }
+
+    /** Delete unreferenced workspace media; returns files deleted + bytes freed. */
+    suspend fun reclaimUnreferencedWorkspace(
+        projects: Collection<Project>,
+        minAgeMillis: Long = WorkspaceMediaGc.DEFAULT_MIN_AGE_MILLIS,
+    ): WorkspaceMediaGc.GcResult = withContext(Dispatchers.IO) {
+        WorkspaceMediaGc.reclaim(projects, workspaceDir, minAgeMillis)
     }
 
     // ── File manager (cut / copy / paste) ──────────────────────────────────

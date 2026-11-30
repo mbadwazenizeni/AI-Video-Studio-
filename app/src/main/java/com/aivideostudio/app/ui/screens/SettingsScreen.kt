@@ -14,10 +14,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,6 +32,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.aivideostudio.app.AppGraph
 import com.aivideostudio.app.core.model.PlatformPreset
+import com.aivideostudio.app.core.model.WorkspaceMediaGc
 import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.data.AppSettings
 import com.aivideostudio.app.data.remote.AuthState
@@ -68,7 +72,15 @@ fun SettingsScreen(navController: NavHostController) {
     var password by remember { mutableStateOf("") }
     var authMessage by remember { mutableStateOf<String?>(null) }
     var authError by remember { mutableStateOf<String?>(null) }
+    var orphanInfo by remember { mutableStateOf<WorkspaceMediaGc.GcSummary?>(null) }
+    var sweepBusy by remember { mutableStateOf(false) }
+    var sweepMessage by remember { mutableStateOf<String?>(null) }
+    var confirmSweep by remember { mutableStateOf(false) }
     var showBackend by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        orphanInfo = AppGraph.mediaRepository.unreferencedWorkspaceSummary(AppGraph.projectStore.projects.value)
+    }
     var url by remember(settings.supabaseUrl) { mutableStateOf(settings.supabaseUrl) }
     var key by remember(settings.supabaseAnonKey) { mutableStateOf(settings.supabaseAnonKey) }
     val scope = remember { CoroutineScope(Dispatchers.Main) }
@@ -145,6 +157,52 @@ fun SettingsScreen(navController: NavHostController) {
             Spacer(Modifier.width(8.dp))
             Text("Open file manager (cut · copy · paste)")
         }
+        Text(
+            orphanInfo?.let { info ->
+                if (info.fileCount == 0) "No unused imported media in the workspace."
+                else "${info.fileCount} unused imported file(s) · ${formatBytes(info.bytes)} — not used by any project and older than 10 minutes."
+            } ?: "Scanning workspace for unused media…",
+            color = TextMid, style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(top = 10.dp),
+        )
+        OutlinedButton(
+            onClick = { confirmSweep = true },
+            enabled = !sweepBusy && (orphanInfo?.fileCount ?: 0) > 0,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        ) {
+            Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(if (sweepBusy) "Working…" else "Clean up unused media")
+        }
+        sweepMessage?.let {
+            Text(it, color = Cyan, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
+        }
+        if (confirmSweep) {
+            orphanInfo?.let { info ->
+                AlertDialog(
+                    onDismissRequest = { confirmSweep = false },
+                    title = { Text("Clean up unused media?") },
+                    text = { Text("${info.fileCount} file(s) · ${formatBytes(info.bytes)} will be permanently deleted. Media used by any project (or shared between projects) is always kept.") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            confirmSweep = false
+                            sweepMessage = null
+                            scope.launch {
+                                sweepBusy = true
+                                val result = runCatching { AppGraph.mediaRepository.reclaimUnreferencedWorkspace(AppGraph.projectStore.projects.value) }
+                                orphanInfo = AppGraph.mediaRepository.unreferencedWorkspaceSummary(AppGraph.projectStore.projects.value)
+                                sweepBusy = false
+                                sweepMessage = result.fold(
+                                    onSuccess = { "Freed ${formatBytes(it.bytesFreed)} (${it.filesDeleted} files)." },
+                                    onFailure = { "Cleanup failed: ${it.message ?: "unknown error"}" },
+                                )
+                            }
+                        }) { Text("Delete", color = Danger) }
+                    },
+                    dismissButton = { TextButton(onClick = { confirmSweep = false }) { Text("Cancel") } },
+                )
+            }
+        }
 
         // ── Backend ──
         SectionHeader("AI backend")
@@ -180,6 +238,13 @@ fun SettingsScreen(navController: NavHostController) {
         }
         Spacer(Modifier.height(30.dp))
     }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1_000_000_000L -> "%.1f GB".format(bytes / 1_000_000_000.0)
+    bytes >= 1_000_000L -> "%.1f MB".format(bytes / 1_000_000.0)
+    bytes >= 1_000L -> "%.1f KB".format(bytes / 1_000.0)
+    else -> "$bytes B"
 }
 
 @Composable
