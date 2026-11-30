@@ -91,6 +91,7 @@ import com.aivideostudio.app.core.model.EditorLayout
 import com.aivideostudio.app.core.model.Voiceover
 import com.aivideostudio.app.core.model.MediaKind
 import com.aivideostudio.app.core.model.Sticker
+import com.aivideostudio.app.core.model.SpeedPoint
 import com.aivideostudio.app.core.model.StickerCatalog
 import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.Project
@@ -278,6 +279,18 @@ class EditorViewModel : ViewModel() {
 
     fun updateClip(id: String, transform: (TimelineClip) -> TimelineClip) =
         mutate { p -> p.copy(clips = p.clips.map { if (it.id == id) transform(it) else it }) }
+
+    /** Add (or replace at the same time) a speed-curve control point on a clip. */
+    fun addSpeedPoint(id: String, timeSec: Double, speed: Float) =
+        updateClip(id) { c ->
+            val kept = c.speedCurve.filterNot { kotlin.math.abs(it.timeSec - timeSec) < 0.001 }
+            c.copy(speedCurve = (kept + SpeedPoint(timeSec, speed)).sortedBy { it.timeSec })
+        }
+
+    fun removeSpeedPoint(id: String, index: Int) =
+        updateClip(id) { c -> c.copy(speedCurve = c.speedCurve.toMutableList().also { if (index in it.indices) it.removeAt(index) }) }
+
+    fun clearSpeedCurve(id: String) = updateClip(id) { it.copy(speedCurve = emptyList()) }
 
     /** Import a .cube LUT file and apply it to a clip. */
     fun setClipLut(id: String, uri: Uri) {
@@ -911,6 +924,36 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                                     Text("Out ${"%.1f".format(clip.effectiveEnd)}s", color = Cyan, style = MaterialTheme.typography.labelMedium)
                                 }
                                 LabeledSlider("Speed", clip.speed, 0.25f, 4f, "x", vm) { v -> vm.updateClip(clip.id) { it.copy(speed = v) } }
+
+                                // Speed curve (variable-speed ramp)
+                                Text("Speed curve", color = TextMid, style = MaterialTheme.typography.labelMedium)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val clipStartSec = TimelineTiming.clipStart(project.clips, selectedIndex)
+                                            val local = (timelinePosition.toDouble() - clipStartSec).coerceAtLeast(0.0)
+                                            val span = (clip.effectiveEnd - clip.trimStart).coerceAtLeast(0.0)
+                                            val offset = (local * clip.speed).coerceIn(0.0, span)
+                                            vm.addSpeedPoint(clip.id, offset, clip.speed)
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    ) { Text("Add point at playhead") }
+                                    if (clip.speedCurve.isNotEmpty()) {
+                                        TextButton(onClick = { vm.clearSpeedCurve(clip.id) }) { Text("Clear", color = Danger) }
+                                    }
+                                }
+                                clip.speedCurve.forEachIndexed { ptIndex, pt ->
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${"%.1f".format(pt.timeSec)}s · ${"%.2f".format(pt.speed)}x", Modifier.weight(1f), color = Cyan, style = MaterialTheme.typography.labelSmall)
+                                        IconButton(onClick = { vm.removeSpeedPoint(clip.id, ptIndex) }) {
+                                            Icon(Icons.Outlined.Delete, contentDescription = "Remove speed point", tint = Danger, modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                                if (clip.speedCurve.isNotEmpty()) {
+                                    Text("The curve overrides the constant speed. Export renders the ramp; preview uses the average rate.", color = TextMid, style = MaterialTheme.typography.labelSmall)
+                                }
+
                                 LabeledSlider("Volume", clip.volume, 0f, 2f, "x", vm) { v -> vm.updateClip(clip.id) { it.copy(volume = v) } }
                                 ParamField(
                                     ToolParam.Toggle("reverse", "Reverse clip", false),
