@@ -7,6 +7,7 @@ import com.aivideostudio.app.data.ProjectStore
 import com.aivideostudio.app.data.SettingsStore
 import com.aivideostudio.app.data.remote.AiRepository
 import com.aivideostudio.app.data.remote.AuthRepository
+import com.aivideostudio.app.data.remote.CloudProjectRepository
 import com.aivideostudio.app.data.remote.TemplatesRepository
 
 /** Simple service locator — one instance of each repository for the whole app. */
@@ -18,6 +19,7 @@ object AppGraph {
     lateinit var authRepository: AuthRepository
     lateinit var aiRepository: AiRepository
     lateinit var templatesRepository: TemplatesRepository
+    lateinit var cloudProjectRepository: CloudProjectRepository
 }
 
 class AiVideoStudioApp : Application() {
@@ -30,6 +32,7 @@ class AiVideoStudioApp : Application() {
         AppGraph.authRepository = AuthRepository()
         AppGraph.aiRepository = AiRepository()
         AppGraph.templatesRepository = TemplatesRepository()
+        AppGraph.cloudProjectRepository = CloudProjectRepository()
         JobManager.init(this, AppGraph.mediaRepository, AppGraph.settingsStore)
     }
 }

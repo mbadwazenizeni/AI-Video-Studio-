@@ -14,6 +14,8 @@ data class AppSettings(
     val defaultPlatform: String = "tiktok",
     val autoSaveToGallery: Boolean = true,
     val aiEnabled: Boolean = true,
+    /** Opt-in cloud backup of timeline specs (metadata only; media stays on device). */
+    val cloudSyncEnabled: Boolean = false,
 ) {
     val backendConfigured: Boolean get() = supabaseUrl.isNotBlank() && supabaseAnonKey.isNotBlank()
 
@@ -35,6 +37,7 @@ class SettingsStore(private val context: Context) {
         val PLATFORM = stringPreferencesKey("default_platform")
         val GALLERY = booleanPreferencesKey("auto_gallery")
         val AI = booleanPreferencesKey("ai_enabled")
+        val CLOUD_SYNC = booleanPreferencesKey("cloud_sync_enabled")
     }
 
     val settings: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -44,6 +47,7 @@ class SettingsStore(private val context: Context) {
             defaultPlatform = prefs[Keys.PLATFORM] ?: "tiktok",
             autoSaveToGallery = prefs[Keys.GALLERY] ?: true,
             aiEnabled = prefs[Keys.AI] ?: true,
+            cloudSyncEnabled = prefs[Keys.CLOUD_SYNC] ?: false,
         )
     }
 
@@ -55,6 +59,7 @@ class SettingsStore(private val context: Context) {
                 defaultPlatform = prefs[Keys.PLATFORM] ?: "tiktok",
                 autoSaveToGallery = prefs[Keys.GALLERY] ?: true,
                 aiEnabled = prefs[Keys.AI] ?: true,
+                cloudSyncEnabled = prefs[Keys.CLOUD_SYNC] ?: false,
             )
             val next = transform(current)
             prefs[Keys.URL] = next.supabaseUrl
@@ -62,6 +67,7 @@ class SettingsStore(private val context: Context) {
             prefs[Keys.PLATFORM] = next.defaultPlatform
             prefs[Keys.GALLERY] = next.autoSaveToGallery
             prefs[Keys.AI] = next.aiEnabled
+            prefs[Keys.CLOUD_SYNC] = next.cloudSyncEnabled
         }
     }
 }
