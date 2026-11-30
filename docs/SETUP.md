@@ -146,4 +146,4 @@ Every model is swappable via secrets — no code changes:
 
 - targetSdk 36, 16 KB-aligned native libs, adaptive icon, foreground-service type `dataSync` declared.
 - GPL build: publish under GPL-3.0 and provide source (this repo). For a closed-source build use `ffmpegFlavor=lgpl` and review `docs/ARCHITECTURE.md` codec notes.
-- Add your privacy policy (uploads go to your Supabase + Replicate/OpenAI), data-safety form, and account-deletion flow before production.
+- Add your privacy policy (uploads go to your Supabase + Replicate/OpenAI), data-safety form, and account-deletion flow before production. See **[docs/DISTRIBUTION.md](DISTRIBUTION.md)** for a signing checklist, store-listing draft, privacy-policy template, data-safety table, and the account-deletion requirement.
