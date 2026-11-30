@@ -306,6 +306,15 @@ class EditorViewModel : ViewModel() {
 
     fun removeClip(id: String) = mutate { p -> p.copy(clips = p.clips.filterNot { it.id == id }) }
 
+    /**
+     * Remove a clip and ripple downstream content left by the removed clip's footprint:
+     * audio tracks, texts, and overlays that start after the cut shift earlier; content
+     * spanning the cut is split/trimmed at the cut point. Undo restores all four lists.
+     */
+    fun removeClipRipple(id: String) = mutate { p ->
+        TimelineEditing.rippleDelete(p, p.clips.indexOfFirst { it.id == id }) ?: p
+    }
+
     fun moveClip(id: String, up: Boolean) = mutate { p ->
         val list = p.clips.toMutableList()
         val i = list.indexOfFirst { it.id == id }
@@ -653,6 +662,8 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
     var timelinePosition by remember(project.id) { mutableStateOf(0f) }
     var timelineZoom by remember(project.id) { mutableStateOf(48f) }
     var snappingEnabled by remember(project.id) { mutableStateOf(true) }
+    // Ripple delete re-aligns downstream audio/text/overlay content when a clip is removed.
+    var rippleEnabled by remember(project.id) { mutableStateOf(true) }
     var seekRevision by remember(project.id) { mutableStateOf(0) }
     var isScrubbing by remember(project.id) { mutableStateOf(false) }
     val totalDuration = TimelineTiming.duration(project.clips)
@@ -793,6 +804,9 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                     TextButton(onClick = { snappingEnabled = !snappingEnabled }) {
                         Text(if (snappingEnabled) "Snap: On" else "Snap: Off", color = if (snappingEnabled) Cyan else TextMid)
                     }
+                    TextButton(onClick = { rippleEnabled = !rippleEnabled }) {
+                        Text(if (rippleEnabled) "Ripple: On" else "Ripple: Off", color = if (rippleEnabled) Cyan else TextMid)
+                    }
                 }
                 TimelineTracks(
                     project = project,
@@ -863,7 +877,14 @@ fun EditorScreen(navController: NavHostController, projectId: String?) {
                             Text("${index + 1}. ${File(clip.path).name}", Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                             IconButton(onClick = { vm.moveClip(clip.id, true) }) { Text("↑", color = Cyan) }
                             IconButton(onClick = { vm.moveClip(clip.id, false) }) { Text("↓", color = Cyan) }
-                            IconButton(onClick = { vm.removeClip(clip.id) }) { Icon(Icons.Outlined.Delete, contentDescription = "Remove", tint = Danger, modifier = Modifier.size(17.dp)) }
+                            IconButton(onClick = {
+                                if (rippleEnabled) vm.removeClipRipple(clip.id) else vm.removeClip(clip.id)
+                                selectedClipIndex = when {
+                                    index < selectedClipIndex -> selectedClipIndex - 1
+                                    selectedClipIndex > project.clips.size - 2 -> (project.clips.size - 2).coerceAtLeast(0)
+                                    else -> selectedClipIndex
+                                }
+                            }) { Icon(Icons.Outlined.Delete, contentDescription = if (rippleEnabled) "Ripple delete" else "Remove", tint = Danger, modifier = Modifier.size(17.dp)) }
                         }
                         if (index == selectedIndex) {
                             val clipStartSec = TimelineTiming.clipStart(project.clips, index)
