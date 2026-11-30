@@ -1,12 +1,12 @@
 # Roadmap — toward CapCut-class editing & creation
 
-**Status refresh:** `main @ ad03e8c` (PRs #1–#58 merged). The earlier audit (which cited `main @ 2f98c5b` / PRs #1–#26) has been fully executed or superseded; this file now tracks what is actually left. Items marked **verify on device** still need a physical phone before they can be called done — CI proves compilation, unit tests, lint (advisory) and an R8 release build, not runtime behavior.
+**Status refresh:** `main @ ad03e8c` (PRs #1–#58 merged; this merge adds #61). The earlier audit (which cited `main @ 2f98c5b` / PRs #1–#26) has been fully executed or superseded; this file now tracks what is actually left. Items marked **verify on device** still need a physical phone before they can be called done — CI proves compilation, unit tests, lint (advisory) and an R8 release build, not runtime behavior.
 
 > **If we do only three things next:** (1) a device-verification pass on the current build, (2) P1.2 Stage B real-time compositor, (3) P3.1 remainder — normalize + join fusion. Everything else is ordered to support them. **All remaining feature work is device-gated or XL; the safely-shippable JVM/CI items are done.**
 
 ---
 
-## 1. Done (audit → PRs #27–#58)
+## 1. Done (audit → PRs #27–#61)
 
 | Item | PR |
 |---|---|
@@ -41,7 +41,8 @@
 | P3.1 unified single-pass render graph — static drawtext + animated ASS + picture overlays chained in ONE filter_complex/encode writing the final artifact directly | #54 |
 | P3.6 remainder — opt-in cloud backup of timeline specs (metadata only; reuses the RLS-protected `projects` table; media stays on device) | #57 |
 | P3.2 remainder — user-confirmed cleanup of unused workspace media (`MediaGc`; referenced media never a candidate; never automatic) | #58 |
-| 29 JVM test classes / 279 JVM tests (split/timing, migrations, bundles, keyframes, templates, speed curves, single-pass, golden render-plan, proxies, ETA, cloud-sync policy, media GC, …) | #28–#58 |
+| P3.2 hardening — filesystem-aware scan folded into `MediaGc`: canonical-path comparison, recursive walk, 10-minute age gate, proxy-safe keep-set, references re-evaluated at confirm time; JVM workspace suite added | #61 |
+| 30 JVM test classes / ~289 JVM tests (split/timing, migrations, bundles, keyframes, templates, speed curves, single-pass, golden render-plan, proxies, ETA, cloud-sync policy, media GC, …) | #28–#61 |
 
 ## 2. Left — in priority order
 
@@ -53,7 +54,7 @@
 ### Features
 4. **P2.5 remainder — proxies: device verification** — 540p editing proxies shipped in #55 (tall sources, edit against proxies, export against originals). Left: verify on a 4K phone; extend coverage if other aspect buckets lag. **Effort: S–M.**
 5. ~~**P1.5 remainder — speed ramps / curves**~~ **Shipped in #50** (`SpeedCurve` + segmented concat render + curves UI). Left: device verification of the exported ramp / audio pitch.
-6. **P3.2 remainder — media GC** shipped in #58 as a **user-confirmed** cleanup (the shared workspace holds AI/tool outputs, so auto-delete on project-delete is unsafe; referenced media is never a candidate). Left: per-project storage (splitting the single `projects.json` rewrite) — a perf optimization, **Effort: M**; and device verification of cleanup.
+6. **P3.2 remainder — per-project storage** (splitting the single `projects.json` rewrite) — a perf optimization, **Effort: M**; device verification of the user-confirmed cleanup from #58. Hardened in #61 (canonical/recursive/age-gated scan; proxies kept).
 7. ~~**P3.6 remainder — optional cloud sync**~~ **Shipped in #57** (opt-in, metadata-only backup to the RLS-protected `projects` table). Left: device verification of a signed-in backup/restore round-trip; media sync stays out of scope (`.aivs` bundle is the media path).
 
 ### Trust & quality
@@ -70,7 +71,7 @@
 
 1. Device-verification fixes (whatever the phone reveals)
 2. P3.1 remainder — normalize + join fusion (device-verified before/after)
-3. P3.2 GC · P3.6 sync (as capacity allows)
+3. P3.6 sync (as capacity allows)
 4. P3.3 golden-frame parity tests gating P1.2 Stage B
 
 ## 4. Explicit non-goals (unchanged)

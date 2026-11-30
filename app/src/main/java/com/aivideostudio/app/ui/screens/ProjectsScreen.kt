@@ -213,7 +213,7 @@ fun ProjectsScreen(navController: NavHostController) {
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("Delete project?") },
-            text = { Text("${project.name} will be removed from this device. Its imported media files will remain in your workspace.") },
+            text = { Text("${project.name} will be removed from this device. Unused media imports stay in your workspace; reclaim them in Settings → Storage → Clean up unused media.") },
             confirmButton = {
                 TextButton(onClick = {
                     pendingDelete = null

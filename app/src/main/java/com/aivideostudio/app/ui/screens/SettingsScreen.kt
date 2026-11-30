@@ -45,7 +45,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.aivideostudio.app.AppGraph
 import com.aivideostudio.app.core.model.MediaGc
-import com.aivideostudio.app.core.model.MediaReferences
 import com.aivideostudio.app.core.model.PlatformPreset
 import com.aivideostudio.app.core.model.ToolParam
 import com.aivideostudio.app.data.AppSettings
@@ -74,9 +73,9 @@ fun SettingsScreen(navController: NavHostController) {
     var password by remember { mutableStateOf("") }
     var authMessage by remember { mutableStateOf<String?>(null) }
     var authError by remember { mutableStateOf<String?>(null) }
-    var showBackend by remember { mutableStateOf(false) }
     var cleanupCandidates by remember { mutableStateOf<List<String>?>(null) }
     var cleanupMessage by remember { mutableStateOf<String?>(null) }
+    var showBackend by remember { mutableStateOf(false) }
     var url by remember(settings.supabaseUrl) { mutableStateOf(settings.supabaseUrl) }
     var key by remember(settings.supabaseAnonKey) { mutableStateOf(settings.supabaseAnonKey) }
     val scope = remember { CoroutineScope(Dispatchers.Main) }
@@ -164,10 +163,8 @@ fun SettingsScreen(navController: NavHostController) {
         OutlinedButton(onClick = {
             scope.launch {
                 val candidates = withContext(Dispatchers.IO) {
-                    val referenced = MediaReferences.referencedPaths(AppGraph.projectStore.projects.value)
-                    val files = AppGraph.mediaRepository.workspaceDir.listFiles()
-                        ?.filter { it.isFile }?.map { it.absolutePath } ?: emptyList()
-                    MediaGc.candidates(files, referenced)
+                    MediaGc.unreferencedWorkspaceFiles(AppGraph.projectStore.projects.value, AppGraph.mediaRepository.workspaceDir)
+                        .map { it.absolutePath }
                 }
                 cleanupCandidates = candidates
             }
@@ -177,7 +174,7 @@ fun SettingsScreen(navController: NavHostController) {
             Text("Clean up unused media")
         }
         Text(
-            "Finds workspace files no project uses. Nothing is deleted until you confirm; media used by your projects is never touched.",
+            "Finds workspace files no project uses (recursive scan, older than 10 minutes, referenced media is never a candidate). Nothing is deleted until you confirm.",
             color = TextMid, style = MaterialTheme.typography.labelMedium,
         )
         cleanupMessage?.let { Text(it, color = Success, style = MaterialTheme.typography.labelMedium) }
@@ -231,20 +228,14 @@ fun SettingsScreen(navController: NavHostController) {
             confirmButton = {
                 if (candidates.isNotEmpty()) {
                     TextButton(onClick = {
-                        val toDelete = candidates
                         cleanupCandidates = null
                         scope.launch {
-                            val (deleted, freed) = withContext(Dispatchers.IO) {
-                                var count = 0
-                                var freedBytes = 0L
-                                toDelete.forEach { path ->
-                                    val f = File(path)
-                                    val size = f.length()
-                                    if (f.delete()) { count++; freedBytes += size }
-                                }
-                                count to freedBytes
-                            }
-                            cleanupMessage = "Removed $deleted file(s), freed ${MediaGc.formatBytes(freed)}."
+                            // Re-evaluate references at confirm time (safer than the captured scan).
+                            val result = runCatching { AppGraph.mediaRepository.reclaimUnreferencedWorkspace(AppGraph.projectStore.projects.value) }
+                            cleanupMessage = result.fold(
+                                onSuccess = { "Removed ${it.filesDeleted} file(s), freed ${MediaGc.formatBytes(it.bytesFreed)}." },
+                                onFailure = { "Cleanup failed: ${it.message ?: "unknown error"}" },
+                            )
                         }
                     }) { Text("Delete", color = Danger) }
                 }
